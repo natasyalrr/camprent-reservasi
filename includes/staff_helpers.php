@@ -136,3 +136,46 @@ function booking_demand(PDO $pdo, int $bookingId): array
     }
     return $demand;
 }
+
+
+/** Alat yang stoknya tidak cukup untuk booking ini. Kosong berarti aman. Booking itu sendiri dikecualikan. */
+function booking_shortages(PDO $pdo, array $booking): array
+{
+    $shortages = [];
+    $stockStmt = $pdo->prepare(
+        'SELECT total_units - unavailable_units FROM equipment_stocks WHERE equipment_id = ? AND basecamp_id = ?'
+    );
+    $overlap = "b.basecamp_id = ? AND b.booking_status IN ('pending', 'confirmed', 'rented') AND b.id <> ?
+                AND b.start_date <= ? AND b.end_date >= ?";
+    $direct = $pdo->prepare(
+        "SELECT COALESCE(SUM(bi.quantity), 0) FROM booking_items bi
+         JOIN bookings b ON b.id = bi.booking_id
+         WHERE bi.equipment_id = ? AND $overlap"
+    );
+    $viaPackage = $pdo->prepare(
+        "SELECT COALESCE(SUM(bi.quantity * pi.quantity), 0) FROM booking_items bi
+         JOIN package_items pi ON pi.package_id = bi.package_id
+         JOIN bookings b ON b.id = bi.booking_id
+         WHERE pi.equipment_id = ? AND $overlap"
+    );
+    $nameStmt = $pdo->prepare('SELECT name FROM equipment WHERE id = ?');
+
+    foreach (booking_demand($pdo, (int) $booking['id']) as $equipmentId => $needed) {
+        $stockStmt->execute([$equipmentId, $booking['basecamp_id']]);
+        $usable = (int) ($stockStmt->fetchColumn() ?: 0);
+        $args = [$equipmentId, $booking['basecamp_id'], $booking['id'], $booking['end_date'], $booking['start_date']];
+        $direct->execute($args);
+        $viaPackage->execute($args);
+        $available = $usable - (int) $direct->fetchColumn() - (int) $viaPackage->fetchColumn();
+        if ($available < $needed) {
+            $nameStmt->execute([$equipmentId]);
+            $shortages[] = [
+                'equipment_id' => $equipmentId,
+                'name'         => $nameStmt->fetchColumn() ?: $equipmentId,
+                'needed'       => $needed,
+                'available'    => max(0, $available),
+            ];
+        }
+    }
+    return $shortages;
+}
