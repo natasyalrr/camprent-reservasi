@@ -113,3 +113,26 @@ function delete_upload(?string $relativePath): void
         unlink($full);
     }
 }
+
+/* ---------- Kebutuhan alat sebuah booking ---------- */
+
+/** [equipment_id => jumlah]. Item paket diuraikan menjadi isi paketnya. */
+function booking_demand(PDO $pdo, int $bookingId): array
+{
+    $demand = [];
+    $stmt = $pdo->prepare('SELECT equipment_id, package_id, quantity FROM booking_items WHERE booking_id = ?');
+    $stmt->execute([$bookingId]);
+    $pkgStmt = $pdo->prepare('SELECT equipment_id, quantity FROM package_items WHERE package_id = ?');
+    foreach ($stmt->fetchAll() as $item) {
+        $qty = (int) $item['quantity'];
+        if ($item['equipment_id'] !== null) {
+            $demand[$item['equipment_id']] = ($demand[$item['equipment_id']] ?? 0) + $qty;
+        } else {
+            $pkgStmt->execute([$item['package_id']]);
+            foreach ($pkgStmt->fetchAll() as $pi) {
+                $demand[$pi['equipment_id']] = ($demand[$pi['equipment_id']] ?? 0) + $qty * (int) $pi['quantity'];
+            }
+        }
+    }
+    return $demand;
+}
