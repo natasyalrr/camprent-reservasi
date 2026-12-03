@@ -179,3 +179,40 @@ function booking_shortages(PDO $pdo, array $booking): array
     }
     return $shortages;
 }
+
+
+/* ---------- Format tampilan (dipakai halaman staff) ---------- */
+
+function bulan_pendek(int $n): string
+{
+    $b = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return $b[$n] ?? '';
+}
+
+/** Inisial dua huruf dari nama: "Raka Mahendra" → "RM". */
+function inisial(string $nama): string
+{
+    $s = '';
+    foreach (array_slice(preg_split('/\s+/', trim($nama)), 0, 2) as $p) {
+        $s .= mb_strtoupper(mb_substr($p, 0, 1));
+    }
+    return $s !== '' ? $s : '?';
+}
+
+/** "20 - 22 Des 2026" atau "30 Nov - 2 Des 2026". */
+function rentang_tanggal(string $a, string $b): string
+{
+    $ta = strtotime($a);
+    $tb = strtotime($b);
+    if (date('Y-n', $ta) === date('Y-n', $tb)) {
+        return date('j', $ta) . ' - ' . date('j', $tb) . ' ' . bulan_pendek((int) date('n', $tb)) . ' ' . date('Y', $tb);
+    }
+    return date('j', $ta) . ' ' . bulan_pendek((int) date('n', $ta)) . ' - ' . date('j', $tb) . ' ' . bulan_pendek((int) date('n', $tb)) . ' ' . date('Y', $tb);
+}
+
+/** "24 Nov 14:15 WIB". */
+function waktu_pendek(string $dt): string
+{
+    $t = strtotime($dt);
+    return date('j', $t) . ' ' . bulan_pendek((int) date('n', $t)) . ' ' . date('H:i', $t) . ' WIB';
+}
