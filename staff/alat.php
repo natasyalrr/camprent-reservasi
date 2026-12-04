@@ -50,7 +50,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </div>
 <!-- Right Header Actions -->
 <div class="flex items-center gap-3 self-start lg:self-end">
-<button class="inline-flex items-center gap-2 px-space-md py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-lg text-label-lg transition-colors" type="button">
+<button class="inline-flex items-center gap-2 px-space-md py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-lg text-label-lg transition-colors"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')) ?>'">
 <span class="material-symbols-outlined text-[18px]">file_download</span>
 <span>Ekspor CSV</span>
 </button>

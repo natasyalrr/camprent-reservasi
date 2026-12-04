@@ -64,7 +64,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
         </p>
 </div>
 <div class="flex items-center gap-space-sm flex-wrap">
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors font-label-lg text-label-lg shadow-sm" type="button">
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors font-label-lg text-label-lg shadow-sm"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=reservasi')) ?>'">
 <span class="material-symbols-outlined text-[18px] text-primary">download</span>
 <span>Ekspor Laporan (.CSV)</span>
 </button>

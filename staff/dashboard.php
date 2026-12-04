@@ -140,7 +140,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span class="material-symbols-outlined text-[19px] transition-transform duration-500" id="refresh-icon">refresh</span>
 <span>Muat Ulang Data</span>
 </button>
-<button class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-label-lg font-semibold transition-colors shadow-sm">
+<button class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-label-lg font-semibold transition-colors shadow-sm"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian')) ?>'">
 <span class="material-symbols-outlined text-[19px] text-secondary">file_download</span>
 <span>Ekspor Laporan Harian (.CSV)</span>
 </button>

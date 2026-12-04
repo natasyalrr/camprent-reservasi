@@ -194,7 +194,9 @@ Tolak
 <span class="material-symbols-outlined text-[16px]">filter_list</span>
 <span>Semua Status</span>
 </button>
-<button class="inline-flex items-center gap-1 px-3 py-1.5 bg-surface-container-high rounded-lg font-label-sm text-label-sm text-on-surface hover:bg-surface-variant transition-colors" type="button">
+<button class="inline-flex items-center gap-1 px-3 py-1.5 bg-surface-container-high rounded-lg font-label-sm text-label-sm text-on-surface hover:bg-surface-variant transition-colors"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pembatalan')) ?>'">
 <span class="material-symbols-outlined text-[16px]">download</span>
 <span>Ekspor CSV</span>
 </button>
