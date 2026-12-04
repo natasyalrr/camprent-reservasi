@@ -4,9 +4,68 @@ require_role(['staff', 'admin']);
 $pageTitle = "Pengembalian & Kerusakan";
 $bodyClass = "bg-surface font-body-md text-on-surface antialiased";
 $activeMenu = 'pengembalian';
+require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/staff_helpers.php';
+
+$pdo = db();
+$today = date('Y-m-d');
+
+$rented = $pdo->query(
+    "SELECT b.id, b.booking_code, b.renter_name, b.renter_phone, b.start_date, b.end_date, bc.city AS basecamp,
+            (SELECT COALESCE(SUM(d.deposit_amount), 0) FROM deposit_records d
+              WHERE d.booking_id = b.id AND d.deposit_status = 'received') AS deposit
+     FROM bookings b JOIN basecamps bc ON bc.id = b.basecamp_id
+     WHERE b.booking_status = 'rented'
+     ORDER BY b.end_date ASC, b.id ASC"
+)->fetchAll();
+
+$rentedItems = [];
+if ($rented) {
+    $ids = array_column($rented, 'id');
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $s = $pdo->prepare("SELECT booking_id, item_name, quantity FROM booking_items WHERE booking_id IN ($ph) ORDER BY id");
+    $s->execute($ids);
+    foreach ($s->fetchAll() as $it) {
+        $rentedItems[$it['booking_id']][] = $it['quantity'] . 'x ' . $it['item_name'];
+    }
+}
+
+$selId = (int) ($_GET['booking'] ?? 0);
+$sel = null;
+foreach ($rented as $r) {
+    if ((int) $r['id'] === $selId) {
+        $sel = $r;
+    }
+}
+$selDemand = [];
+$selNames = [];
+if ($sel) {
+    $selDemand = booking_demand($pdo, (int) $sel['id']);
+    if ($selDemand) {
+        $ph = implode(',', array_fill(0, count($selDemand), '?'));
+        $s = $pdo->prepare("SELECT id, name, sku FROM equipment WHERE id IN ($ph)");
+        $s->execute(array_keys($selDemand));
+        foreach ($s->fetchAll() as $e) {
+            $selNames[$e['id']] = $e;
+        }
+    }
+}
+
+$claims = $pdo->query(
+    "SELECT dr.id, dr.damage_type, dr.quantity, dr.description, dr.replacement_amount,
+            e.name AS equipment_name, b.booking_code, b.renter_name
+     FROM damage_reports dr
+     JOIN returns r ON r.id = dr.return_id
+     JOIN bookings b ON b.id = r.booking_id
+     JOIN equipment e ON e.id = dr.equipment_id
+     WHERE dr.compensation_status = 'pending'
+     ORDER BY dr.created_at DESC, dr.id DESC
+     LIMIT 100"
+)->fetchAll();
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full gap-space-xl">
+  <?= staff_flash_render() ?>
 <!-- Page Header & Ambient Banner -->
 <section class="relative overflow-hidden rounded-xl bg-surface-container-low p-space-lg shadow-sm">
 <div class="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-secondary-fixed/40 blur-3xl pointer-events-none"></div>
@@ -116,340 +175,193 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-surface-container font-body-sm text-body-sm text-on-surface">
-<!-- Row 1 (Highlight Active) -->
-<tr class="bg-secondary-fixed/15 hover:bg-secondary-fixed/25 transition-colors">
+<?php foreach ($rented as $r):
+    $its = $rentedItems[$r['id']] ?? [];
+    $late = (int) floor((strtotime($today) - strtotime($r['end_date'])) / 86400);
+    $isSel = $sel && (int) $sel['id'] === (int) $r['id'];
+?>
+<tr class="<?= $isSel ? 'bg-secondary-fixed/15 hover:bg-secondary-fixed/25' : 'hover:bg-surface-container-low' ?> transition-colors">
 <td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-primary">
-              CR-1101
-              <span class="block font-label-sm text-label-sm text-on-surface-variant font-normal">Pos Barat #02</span>
+<?= e($r['booking_code']) ?>
+<span class="block font-label-sm text-label-sm text-on-surface-variant font-normal"><?= e($r['basecamp']) ?></span>
 </td>
 <td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg text-on-surface block">Dian Prasetyo</span>
-<span class="text-on-surface-variant font-body-sm text-body-sm">0813-7766-5544</span>
+<span class="font-label-lg text-label-lg text-on-surface block"><?= e($r['renter_name']) ?></span>
+<span class="text-on-surface-variant font-body-sm text-body-sm"><?= e($r['renter_phone']) ?></span>
 </td>
 <td class="py-4 px-space-md whitespace-nowrap">
-<span class="block">17 - 20 Des 2025</span>
-<span class="text-on-surface-variant font-label-sm text-label-sm">Batas: 12:00 WIB</span>
+<span class="block"><?= e(rentang_tanggal($r['start_date'], $r['end_date'])) ?></span>
 </td>
 <td class="py-4 px-space-md">
 <div class="flex flex-col gap-1 max-w-xs">
-<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span>1x Tenda Kap-4 Double Layer</span>
-<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span>2x Matras Foil Camping</span>
-<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span>1x Kompor Ultralight Windproof</span>
+<?php foreach ($its as $label): ?>
+<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span><?= e($label) ?></span>
+<?php endforeach; ?>
 </div>
 </td>
 <td class="py-4 px-space-md whitespace-nowrap">
+<?php if ($late > 0): ?>
 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label-md text-label-md font-bold">
-<span class="material-symbols-outlined text-[14px]">warning</span>
-                Terlambat 4 Jam
-              </span>
+<span class="material-symbols-outlined text-[14px]">warning</span> Terlambat <?= $late ?> Hari
+</span>
+<?php elseif ($late === 0): ?>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-md text-label-md font-bold">
+<span class="material-symbols-outlined text-[14px]">schedule</span> Jatuh Tempo Hari Ini
+</span>
+<?php else: ?>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-md text-label-md font-bold">
+<span class="material-symbols-outlined text-[14px]">check_circle</span> Sesuai Jadwal
+</span>
+<?php endif; ?>
 </td>
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              Rp50.000
-            </td>
+<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface"><?= e(rupiah((float) $r['deposit'])) ?></td>
 <td class="py-4 px-space-md text-right whitespace-nowrap">
-<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md shadow-sm hover:bg-primary-container transition-all" type="button">
+<a href="<?= e(url('staff/pengembalian.php?booking=' . (int) $r['id'])) ?>#inspeksi" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md shadow-sm hover:bg-primary-container transition-all">
 <span class="material-symbols-outlined text-[16px]">fact_check</span>
-<span>Periksa Pengembalian (Inspeksi Fisik)</span>
-</button>
-</td>
-</tr>
-<!-- Row 2 -->
-<tr class="hover:bg-surface-container-low transition-colors">
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              CR-1104
-              <span class="block font-label-sm text-label-sm text-on-surface-variant font-normal">Pos Utara #01</span>
-</td>
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg text-on-surface block">Galih Permana</span>
-<span class="text-on-surface-variant font-body-sm text-body-sm">0821-4455-8899</span>
-</td>
-<td class="py-4 px-space-md whitespace-nowrap">
-<span class="block">18 - 20 Des 2025</span>
-<span class="text-on-surface-variant font-label-sm text-label-sm">Batas: 17:00 WIB</span>
-</td>
-<td class="py-4 px-space-md">
-<div class="flex flex-col gap-1 max-w-xs">
-<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>1x Carrier 60L Ekspedisi</span>
-<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>2x Trekking Pole Carbon</span>
-</div>
-</td>
-<td class="py-4 px-space-md whitespace-nowrap">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-md text-label-md font-bold">
-<span class="material-symbols-outlined text-[14px]">check</span>
-                Tepat Waktu
-              </span>
-</td>
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              Rp50.000
-            </td>
-<td class="py-4 px-space-md text-right whitespace-nowrap">
-<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-container-highest text-on-surface hover:bg-primary hover:text-on-primary font-label-md text-label-md transition-colors" type="button">
-<span class="material-symbols-outlined text-[16px]">rule</span>
 <span>Periksa Pengembalian</span>
-</button>
+</a>
 </td>
 </tr>
+<?php endforeach; ?>
+<?php if (!$rented): ?>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada sewa yang sedang berjalan.</td></tr>
+<?php endif; ?>
 </tbody>
 </table>
 </div>
 </section>
-<!-- Section 2: Comprehensive Physical Inspection Panel / Active Modal -->
-<section class="relative rounded-2xl bg-surface-container-lowest p-space-xl shadow-xl overflow-hidden">
-<!-- Ambient top glow -->
+<?php if (!$sel): ?>
+<section id="inspeksi" class="rounded-2xl bg-surface-container-lowest p-space-xl shadow-sm text-on-surface-variant font-body-md text-body-md flex items-center gap-3">
+<span class="material-symbols-outlined text-primary">fact_check</span>
+<span>Pilih booking dari tabel di atas (tombol <strong>Periksa Pengembalian</strong>) untuk memulai pemeriksaan fisik.</span>
+</section>
+<?php else: $inCls = 'bg-surface-container-low text-on-surface font-label-md text-label-md px-2.5 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary'; ?>
+<section id="inspeksi" class="relative rounded-2xl bg-surface-container-lowest p-space-xl shadow-xl overflow-hidden">
 <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-primary via-secondary to-tertiary-fixed-dim"></div>
-<!-- Modal Header -->
+<form method="post" action="<?= e(url('actions/pengembalian/process.php')) ?>" id="form-kembali" data-deposit="<?= (float) $sel['deposit'] ?>">
+<?= csrf_field() ?>
+<input type="hidden" name="booking_id" value="<?= (int) $sel['id'] ?>">
 <div class="flex flex-col lg:flex-row lg:items-center justify-between pb-space-lg mb-space-lg gap-space-md">
 <div class="flex items-center gap-space-md">
 <div class="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0">
 <span class="material-symbols-outlined text-[28px]">biotech</span>
 </div>
 <div>
-<div class="flex items-center gap-2">
 <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm font-bold">MODE INSPEKSI AKTIF</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Ruang Uji Mutu Gudang</span>
-</div>
-<h2 class="font-headline-md text-headline-md text-on-surface">Pemeriksaan Fisik Pengembalian - Kode Booking CR-1101</h2>
+<h2 class="font-headline-md text-headline-md text-on-surface mt-1">Pemeriksaan Fisik Pengembalian - Kode Booking <?= e($sel['booking_code']) ?></h2>
 <div class="flex items-center gap-4 mt-0.5 text-on-surface-variant font-body-sm text-body-sm">
-<span>Penyewa: <strong class="text-on-surface">Dian Prasetyo</strong> (0813-7766-5544)</span>
+<span>Penyewa: <strong class="text-on-surface"><?= e($sel['renter_name']) ?></strong> (<?= e($sel['renter_phone']) ?>)</span>
 <span>•</span>
-<span>Petugas Inspeksi: <strong class="text-on-surface">Bambang H.</strong></span>
+<span>Petugas: <strong class="text-on-surface"><?= e(current_user()['nama'] ?? 'Staff') ?></strong></span>
 </div>
 </div>
 </div>
-<div class="flex items-center gap-2 self-start lg:self-center">
-<span class="px-3 py-1.5 rounded-lg bg-surface-container font-label-sm text-label-sm text-on-surface-variant inline-flex items-center gap-1.5">
-<span class="material-symbols-outlined text-[16px] text-tertiary">schedule</span>
-          Status: Sedang Dihitung
-        </span>
+<a href="<?= e(url('staff/pengembalian.php')) ?>" class="px-3 py-1.5 rounded-lg bg-surface-container font-label-sm text-label-sm text-on-surface-variant self-start lg:self-center">Tutup</a>
 </div>
-</div>
-<!-- Visual Equipment Preview strip inspired by uploaded imagery -->
-<div class="grid grid-cols-1 md:grid-cols-3 gap-space-md mb-space-lg">
-<div class="relative h-28 rounded-xl overflow-hidden bg-surface-container flex items-center p-3 gap-3">
-<img class="w-20 h-20 rounded-lg object-cover shrink-0" data-alt="Warm interior shot of a camping dome tent showing orange sleeping bag and aluminum support poles under atmospheric evening mountain light" src="<?= asset('images/sleeping-bag.jpg') ?>"/>
-<div class="flex flex-col justify-center min-w-0">
-<span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Unit 1/3</span>
-<span class="font-label-lg text-label-lg text-on-surface truncate">Tenda Kap-4 Double Layer</span>
-<span class="font-label-sm text-label-sm text-error font-semibold">1 Bagian Retak / Patah</span>
-</div>
-</div>
-<div class="relative h-28 rounded-xl overflow-hidden bg-surface-container flex items-center p-3 gap-3">
-<img class="w-20 h-20 rounded-lg object-cover shrink-0" data-alt="Reflective metallic silver thermal camping mat foil rolled neatly on top of dry pine forest needles in wilderness setting" src="<?= asset('images/sleeping-bag.jpg') ?>"/>
-<div class="flex flex-col justify-center min-w-0">
-<span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Unit 2/3</span>
-<span class="font-label-lg text-label-lg text-on-surface truncate">Matras Foil Camping 1x2m (2 pcs)</span>
-<span class="font-label-sm text-label-sm text-primary font-semibold">Kondisi Utuh &amp; Bersih</span>
-</div>
-</div>
-<div class="relative h-28 rounded-xl overflow-hidden bg-surface-container flex items-center p-3 gap-3">
-<img class="w-20 h-20 rounded-lg object-cover shrink-0" data-alt="Sturdy green tactical backpack with trekking poles strapped to exterior sitting in misty evergreen pine forest" src="<?= asset('images/carrier-hiking.jpg') ?>"/>
-<div class="flex flex-col justify-center min-w-0">
-<span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Unit 3/3</span>
-<span class="font-label-lg text-label-lg text-on-surface truncate">Kompor Ultralight Windproof</span>
-<span class="font-label-sm text-label-sm text-primary font-semibold">Lengkap &amp; Pemantik Nyala</span>
-</div>
-</div>
-</div>
-<!-- Per-Item Inspection Table -->
 <div class="overflow-x-auto rounded-xl bg-surface-container-low mb-space-lg">
 <table class="w-full text-left border-collapse">
 <thead>
 <tr class="bg-surface-container-high font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
 <th class="py-3 px-space-md">Item Peralatan</th>
-<th class="py-3 px-space-md">Jml Dipinjam</th>
-<th class="py-3 px-space-md">Hasil Uji / Kondisi Fisik</th>
-<th class="py-3 px-space-md">Biaya Ganti / Servis</th>
-<th class="py-3 px-space-md">Catatan Teknis Staf</th>
+<th class="py-3 px-space-md">Dipinjam</th>
+<th class="py-3 px-space-md">Kembali / Rusak / Hilang</th>
+<th class="py-3 px-space-md">Kondisi (jika utuh)</th>
+<th class="py-3 px-space-md">Biaya Ganti Rusak / Hilang (Rp)</th>
+<th class="py-3 px-space-md">Deskripsi (wajib jika rusak/hilang)</th>
 </tr>
 </thead>
 <tbody class="divide-y divide-surface-container font-body-sm text-body-sm">
-<!-- Item 1: Tent (Damaged) -->
+<?php foreach ($selDemand as $eid => $qty): $n = 'item[' . e($eid) . ']'; ?>
 <tr class="bg-surface-container-lowest">
 <td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg font-bold text-on-surface block">Tenda Kap-4 Pro Dome</span>
-<span class="text-on-surface-variant font-label-sm text-label-sm">Serial ID: TN-04-098</span>
+<span class="font-label-lg text-label-lg font-bold text-on-surface block"><?= e($selNames[$eid]['name'] ?? $eid) ?></span>
+<span class="text-on-surface-variant font-label-sm text-label-sm">SKU: <?= e($selNames[$eid]['sku'] ?? '-') ?></span>
 </td>
-<td class="py-4 px-space-md font-label-md text-label-md text-on-surface">
-              1 Unit
-            </td>
+<td class="py-4 px-space-md font-label-md text-label-md text-on-surface"><?= (int) $qty ?> Unit</td>
 <td class="py-4 px-space-md">
-<div class="relative">
-<select class="w-full bg-surface-container-low text-error font-label-md text-label-md font-bold px-3 py-2 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary">
-<option selected="">Rusak Ringan (Frame patah 1 section)</option>
-<option>Baik / Lengkap</option>
-<option>Rusak Berat (Robek Total)</option>
-<option>Hilang / Tidak Kembali</option>
+<div class="flex items-center gap-1.5">
+<input class="<?= $inCls ?> w-16" type="number" min="0" name="<?= $n ?>[returned]" placeholder="<?= (int) $qty ?>" title="Jumlah kembali (kosong = sisanya setelah dikurangi hilang)"/>
+<input class="<?= $inCls ?> w-16" type="number" min="0" name="<?= $n ?>[damaged]" placeholder="0" title="Jumlah rusak"/>
+<input class="<?= $inCls ?> w-16" type="number" min="0" name="<?= $n ?>[missing]" placeholder="0" title="Jumlah hilang"/>
+</div>
+</td>
+<td class="py-4 px-space-md">
+<select class="<?= $inCls ?> font-bold" name="<?= $n ?>[condition]">
+<option>Prima</option><option>Perlu Cuci</option><option>Servis Ringan</option>
 </select>
-<span class="material-symbols-outlined absolute right-2.5 top-2.5 pointer-events-none text-on-surface-variant text-[18px]">arrow_drop_down</span>
+</td>
+<td class="py-4 px-space-md">
+<div class="flex items-center gap-1.5">
+<input class="<?= $inCls ?> w-28 calc-cost" type="number" min="0" name="<?= $n ?>[damaged_cost]" placeholder="Rusak" title="Total biaya unit rusak"/>
+<input class="<?= $inCls ?> w-28 calc-cost" type="number" min="0" name="<?= $n ?>[missing_cost]" placeholder="Hilang" title="Total biaya unit hilang"/>
 </div>
 </td>
 <td class="py-4 px-space-md">
-<div class="font-label-lg text-label-lg font-bold text-error">
-                Rp45.000
-                <span class="block font-label-sm text-label-sm text-on-surface-variant font-normal">Section alloy 7001</span>
-</div>
-</td>
-<td class="py-4 px-space-md">
-<p class="font-body-sm text-body-sm text-on-surface-variant italic">
-                “1 batang frame alloy nomor 3 retak/patah, flysheet bersih utuh.”
-              </p>
+<textarea class="<?= $inCls ?> w-full min-w-[200px]" rows="2" name="<?= $n ?>[notes]" placeholder="Contoh: frame nomor 3 patah"></textarea>
 </td>
 </tr>
-<!-- Item 2: Foil Mat -->
-<tr class="bg-surface-container-lowest">
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg font-bold text-on-surface block">Matras Foil Camping 1x2m</span>
-<span class="text-on-surface-variant font-label-sm text-label-sm">Serial ID: MT-FL-12 &amp; 13</span>
-</td>
-<td class="py-4 px-space-md font-label-md text-label-md text-on-surface">
-              2 Unit
-            </td>
-<td class="py-4 px-space-md">
-<div class="relative">
-<select class="w-full bg-surface-container-low text-primary font-label-md text-label-md font-bold px-3 py-2 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary">
-<option selected="">Baik / Lengkap</option>
-<option>Kotor / Perlu Cuci Berat</option>
-<option>Sobek Pinggir</option>
-<option>Hilang 1 Unit</option>
-</select>
-<span class="material-symbols-outlined absolute right-2.5 top-2.5 pointer-events-none text-on-surface-variant text-[18px]">arrow_drop_down</span>
-</div>
-</td>
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg font-bold text-on-surface">
-                Rp0
-              </span>
-</td>
-<td class="py-4 px-space-md">
-<p class="font-body-sm text-body-sm text-on-surface-variant">
-                Kondisi bersih tanpa sobek, pouch lengkap.
-              </p>
-</td>
-</tr>
-<!-- Item 3: Stove -->
-<tr class="bg-surface-container-lowest">
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg font-bold text-on-surface block">Kompor Ultralight Windproof</span>
-<span class="text-on-surface-variant font-label-sm text-label-sm">Serial ID: KP-UL-401</span>
-</td>
-<td class="py-4 px-space-md font-label-md text-label-md text-on-surface">
-              1 Unit
-            </td>
-<td class="py-4 px-space-md">
-<div class="relative">
-<select class="w-full bg-surface-container-low text-primary font-label-md text-label-md font-bold px-3 py-2 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary">
-<option selected="">Baik / Lengkap</option>
-<option>Pemantik Rusak</option>
-<option>Kaki Longgar</option>
-<option>Hilang Kotak Pelindung</option>
-</select>
-<span class="material-symbols-outlined absolute right-2.5 top-2.5 pointer-events-none text-on-surface-variant text-[18px]">arrow_drop_down</span>
-</div>
-</td>
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg font-bold text-on-surface">
-                Rp0
-              </span>
-</td>
-<td class="py-4 px-space-md">
-<p class="font-body-sm text-body-sm text-on-surface-variant">
-                Pemantik piezoelektrik berfungsi normal, tidak tersumbat.
-              </p>
-</td>
-</tr>
+<?php endforeach; ?>
 </tbody>
 </table>
 </div>
-<!-- Settlement Reconciliation Panel & Narrative Note -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg mb-space-lg">
-<!-- Notes & Refund Method -->
-<div class="lg:col-span-7 flex flex-col justify-between gap-space-md bg-surface-container-low p-space-lg rounded-xl">
-<div class="space-y-2">
+<div class="lg:col-span-7 bg-surface-container-low p-space-lg rounded-xl space-y-2">
 <label class="font-label-md text-label-md text-on-surface font-bold flex items-center gap-1.5">
 <span class="material-symbols-outlined text-[18px] text-primary">edit_note</span>
-            Keterangan Akhir Pemeriksaan (Log Operasional)
-          </label>
-<textarea class="w-full bg-surface-container-lowest text-on-surface p-3 rounded-lg font-body-sm text-body-sm focus:outline-none focus:ring-2 focus:ring-primary" rows="3">Penyewa kooperatif mengakui frame patah akibat tiupan angin kencang di camp. Sisa deposit Rp5.000 dikembalikan tunai.</textarea>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Catatan ini akan tersimpan otomatis ke Catatan Tindakan pelanggan.</span>
-</div>
-<div class="pt-space-md bg-surface-container-lowest p-space-md rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-sm">
-<div>
-<span class="font-label-md text-label-md font-bold text-on-surface block">Metode Pengembalian Sisa Deposit</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Pilih kanal penyaluran dana ke penyewa</span>
-</div>
-<div class="flex items-center gap-2">
-<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container text-on-surface font-label-sm text-label-sm cursor-pointer hover:bg-surface-container-high">
-<input class="accent-primary" name="refund_method" type="radio"/>
-<span>Transfer BCA</span>
+Keterangan Akhir Pemeriksaan (Log Operasional)
 </label>
-<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm cursor-pointer shadow-sm">
-<input checked="" class="accent-primary" name="refund_method" type="radio"/>
-<span>Tunai di Tempat</span>
-</label>
+<textarea class="w-full bg-surface-container-lowest text-on-surface p-3 rounded-lg font-body-sm text-body-sm focus:outline-none focus:ring-2 focus:ring-primary" rows="3" name="notes"></textarea>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Catatan ini tersimpan di riwayat booking dan Catatan Tindakan.</span>
 </div>
-</div>
-</div>
-<!-- Financial Calculation Card -->
-<div class="lg:col-span-5 bg-surface-container-high p-space-lg rounded-xl flex flex-col justify-between">
-<div>
-<div class="flex items-center justify-between pb-space-sm mb-space-sm">
+<div class="lg:col-span-5 bg-surface-container-high p-space-lg rounded-xl flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
 <h3 class="font-headline-sm text-headline-sm text-on-surface">Rekapitulasi Deposit &amp; Denda</h3>
 <span class="material-symbols-outlined text-[20px] text-secondary">receipt_long</span>
 </div>
-<div class="space-y-3 font-body-sm text-body-sm">
-<div class="flex justify-between items-center text-on-surface-variant">
-<span>Deposit Awal Penyewa</span>
-<span class="font-label-lg text-label-lg font-bold text-on-surface">Rp50.000</span>
+<div class="space-y-2 font-body-sm text-body-sm">
+<div class="flex justify-between text-on-surface-variant"><span>Deposit Diterima</span><span class="font-bold text-on-surface"><?= e(rupiah((float) $sel['deposit'])) ?></span></div>
+<div class="flex justify-between text-error"><span>Biaya Ganti Kerusakan/Kehilangan</span><span class="font-bold" id="rekap-biaya">-Rp0</span></div>
+<div class="flex justify-between text-on-surface-variant"><span>Dipotong dari Deposit</span><span class="font-bold text-on-surface" id="rekap-potong">-Rp0</span></div>
 </div>
-<div class="flex justify-between items-center text-error">
-<span class="flex items-center gap-1">
-<span class="material-symbols-outlined text-[16px]">build</span>
-                Biaya Ganti Kerusakan
-              </span>
-<span class="font-label-lg text-label-lg font-bold">-Rp45.000</span>
-</div>
-<div class="flex justify-between items-center text-on-surface-variant">
-<div class="flex flex-col">
-<span>Denda Keterlambatan</span>
-<span class="font-label-sm text-label-sm text-secondary">Toleransi 4 Jam dibebaskan staf</span>
-</div>
-<span class="font-label-lg text-label-lg font-bold text-on-surface">Rp0</span>
-</div>
-</div>
-</div>
-<div class="mt-space-md pt-space-md bg-surface-container-lowest p-space-md rounded-xl">
-<div class="flex justify-between items-baseline">
-<div>
+<div class="bg-surface-container-lowest p-space-md rounded-xl">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant block">Sisa Deposit Dikembalikan</span>
-<span class="font-headline-md text-headline-md text-primary font-bold">Rp5.000</span>
-</div>
-<span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-bold">
-              Kompensasi Sesuai
-            </span>
+<span class="font-headline-md text-headline-md text-primary font-bold" id="rekap-sisa">Rp0</span>
+<span class="block font-label-sm text-label-sm text-error" id="rekap-kurang"></span>
 </div>
 </div>
 </div>
-</div>
-<!-- Modal Action Buttons -->
 <div class="flex flex-col sm:flex-row items-center justify-between gap-space-md pt-space-md">
 <div class="flex items-center gap-2 text-on-surface-variant font-label-sm text-label-sm">
 <span class="material-symbols-outlined text-[18px] text-secondary">security_update_good</span>
-<span>Sistem akan menerbitkan Bukti Serah Terima digital &amp; melepaskan inventaris ke stok aktif.</span>
+<span>Unit rusak/hilang otomatis keluar dari stok layak sewa, dan booking ditutup (selesai).</span>
 </div>
-<div class="flex items-center gap-space-sm w-full sm:w-auto justify-end">
-<button class="px-4 py-2.5 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors" type="button">
-          Batal
-        </button>
-<button class="px-4 py-2.5 rounded-lg bg-surface-container-highest text-primary font-label-lg text-label-lg hover:bg-surface-container-high transition-colors" type="button">
-          Simpan Draf Pemeriksaan
-        </button>
-<button class="px-6 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary-container transition-transform active:scale-95 flex items-center gap-2" type="button">
+<button class="px-6 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary-container transition-transform active:scale-95 flex items-center gap-2" type="submit" onclick="return confirm('Selesaikan pengembalian dan tutup transaksi ini?')">
 <span class="material-symbols-outlined text-[18px]">verified</span>
 <span>Selesaikan Pengembalian &amp; Tutup Transaksi</span>
 </button>
 </div>
-</div>
+</form>
+<script>
+(function () {
+  var form = document.getElementById('form-kembali');
+  if (!form) { return; }
+  var deposit = parseFloat(form.getAttribute('data-deposit')) || 0;
+  function rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); }
+  function hitung() {
+    var total = 0;
+    form.querySelectorAll('.calc-cost').forEach(function (el) { total += parseFloat(el.value) || 0; });
+    var potong = Math.min(deposit, total);
+    document.getElementById('rekap-biaya').textContent = '-' + rp(total);
+    document.getElementById('rekap-potong').textContent = '-' + rp(potong);
+    document.getElementById('rekap-sisa').textContent = rp(deposit - potong);
+    document.getElementById('rekap-kurang').textContent = total > deposit ? 'Kurang ' + rp(total - deposit) + ' menjadi kewajiban ganti penyewa.' : '';
+  }
+  form.addEventListener('input', hitung);
+  hitung();
+})();
+</script>
 </section>
+<?php endif; ?>
 <!-- Section 3: Unresolved Damage and Loss Claims Table -->
 <section class="flex flex-col gap-space-md">
 <div class="flex items-center justify-between">
@@ -481,71 +393,36 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-surface-container font-body-sm text-body-sm text-on-surface">
-<!-- Row 1: Farhan Rizki -->
-<tr class="hover:bg-surface-container-low transition-colors">
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              CR-1072
-            </td>
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg text-on-surface block">Farhan Rizki</span>
-<span class="text-on-surface-variant font-body-sm text-body-sm">Penyewa Reguler</span>
-</td>
-<td class="py-4 px-space-md">
-<span class="font-label-md text-label-md text-on-surface">1x Set Pasak Tenda &amp; Guyline</span>
-</td>
-<td class="py-4 px-space-md">
-<span class="text-on-surface-variant">Hilang 4 pcs pasak aluminium segi enam</span>
-</td>
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              Rp20.000
-            </td>
-<td class="py-4 px-space-md whitespace-nowrap">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-md text-label-md font-bold">
-<span class="material-symbols-outlined text-[14px]">check_circle</span>
-                Lunas (Dipotong Deposit)
-              </span>
-</td>
-<td class="py-4 px-space-md text-right whitespace-nowrap">
-<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-highest text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors" type="button">
-<span class="material-symbols-outlined text-[16px]">archive</span>
-<span>Tandai Selesai (Arsip)</span>
-</button>
-</td>
-</tr>
-<!-- Row 2: Dimas Aditya -->
-<tr class="hover:bg-surface-container-low transition-colors bg-tertiary-fixed/10">
-<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface">
-              CR-1065
-            </td>
-<td class="py-4 px-space-md">
-<span class="font-label-lg text-label-lg text-on-surface block">Dimas Aditya</span>
-<span class="text-on-surface-variant font-body-sm text-body-sm">0852-1122-3344</span>
-</td>
-<td class="py-4 px-space-md">
-<span class="font-label-md text-label-md text-on-surface">Flysheet Tenda Kap-6 Geodesic</span>
-</td>
-<td class="py-4 px-space-md">
-<span class="text-error font-medium">Sobek terkena bara api unggun 15cm (panel depan)</span>
-</td>
-<td class="py-4 px-space-md">
-<div class="font-label-lg text-label-lg font-bold text-on-surface">
-                Rp120.000
-                <span class="block font-label-sm text-label-sm text-error font-semibold">Deposit Rp50rb, sisa: Rp70.000</span>
-</div>
-</td>
+<?php foreach ($claims as $k): $hilang = $k['damage_type'] === 'missing'; ?>
+<tr class="hover:bg-surface-container-low transition-colors<?= $hilang ? ' bg-tertiary-fixed/10' : '' ?>">
+<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface"><?= e($k['booking_code']) ?></td>
+<td class="py-4 px-space-md"><span class="font-label-lg text-label-lg text-on-surface block"><?= e($k['renter_name']) ?></span></td>
+<td class="py-4 px-space-md"><span class="font-label-md text-label-md text-on-surface"><?= (int) $k['quantity'] ?>x <?= e($k['equipment_name']) ?></span></td>
+<td class="py-4 px-space-md"><span class="text-on-surface-variant"><?= $hilang ? 'Hilang: ' : 'Rusak: ' ?><?= e($k['description']) ?></span></td>
+<td class="py-4 px-space-md font-label-lg text-label-lg font-bold text-on-surface"><?= e(rupiah((float) $k['replacement_amount'])) ?></td>
 <td class="py-4 px-space-md whitespace-nowrap">
 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-md text-label-md font-bold">
-<span class="material-symbols-outlined text-[14px]">pending</span>
-                Menunggu Transfer Sisa
-              </span>
+<span class="material-symbols-outlined text-[14px]">pending</span> Belum Dibayar
+</span>
 </td>
 <td class="py-4 px-space-md text-right whitespace-nowrap">
-<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container shadow-sm transition-transform active:scale-95" type="button">
-<span class="material-symbols-outlined text-[16px]">price_check</span>
+<form method="post" action="<?= e(url('actions/pengembalian/compensation.php')) ?>" class="inline-flex items-center gap-1.5">
+<?= csrf_field() ?>
+<input type="hidden" name="id" value="<?= (int) $k['id'] ?>">
+<button name="decision" value="paid" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-colors" type="submit" onclick="return confirm('Konfirmasi pembayaran ganti rugi diterima?')">
+<span class="material-symbols-outlined text-[16px]">paid</span>
 <span>Konfirmasi Pembayaran Ganti Rugi</span>
 </button>
+<?php if ((current_user()['role'] ?? '') === 'admin'): ?>
+<button name="decision" value="waived" class="px-3 py-1.5 rounded-lg bg-surface-container-highest text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors" type="submit" onclick="return confirm('Bebaskan klaim ini?')">Bebaskan</button>
+<?php endif; ?>
+</form>
 </td>
 </tr>
+<?php endforeach; ?>
+<?php if (!$claims): ?>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada klaim yang belum tuntas.</td></tr>
+<?php endif; ?>
 </tbody>
 </table>
 </div>
