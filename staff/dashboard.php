@@ -78,11 +78,17 @@ $queue = $pdo->query(
 
 // Peringatan stok
 $alerts = $pdo->query(
-    "SELECT e.name, SUM(s.total_units) t, SUM(s.unavailable_units) u
-     FROM equipment e JOIN equipment_stocks s ON s.equipment_id = e.id
-     WHERE e.is_active = 1 GROUP BY e.id, e.name
-     HAVING u > 0 OR (t - u) <= 2
-     ORDER BY (t - u) ASC LIMIT 5"
+    "SELECT e.name,
+            SUM(s.total_units) AS t,
+            SUM(s.unavailable_units) AS u
+     FROM equipment e
+     JOIN equipment_stocks s ON s.equipment_id = e.id
+     WHERE e.is_active = 1
+     GROUP BY e.id, e.name
+     HAVING SUM(s.unavailable_units) > 0
+         OR (SUM(s.total_units) - SUM(s.unavailable_units)) <= 2
+     ORDER BY (SUM(s.total_units) - SUM(s.unavailable_units)) ASC
+     LIMIT 5"
 )->fetchAll();
 
 // Transaksi terbaru
