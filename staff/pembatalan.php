@@ -31,7 +31,7 @@ $refundTxt = ['processed' => 'Refund sudah diproses', 'pending' => 'Refund menun
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full">
-<?= staff_flash_render() ?>
+  <?= staff_flash_render() ?>
 <!-- Top Ambient Banner & Atmosphere -->
 <div class="relative w-full rounded-2xl overflow-hidden bg-primary mb-space-lg shadow-sm">
 <div class="absolute inset-0 bg-cover bg-center opacity-25 mix-blend-luminosity" data-alt="Panoramic majestic view of Indonesian volcanic peaks rising above a soft sea of sunset clouds, an orange expedition tent perched on a rugged mountain ridge, warm golden dusk glow, ambient wilderness atmosphere matching deep forest greens and earth tones" style="background-image: url('<?= asset('images/tenda-dome.jpg') ?>')"></div>
