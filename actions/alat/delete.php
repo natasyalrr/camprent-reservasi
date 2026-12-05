@@ -7,7 +7,8 @@
 require_once __DIR__ . '/../../includes/bootstrap.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/staff_helpers.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
     http_response_code(400);
     exit('Permintaan tidak valid.');

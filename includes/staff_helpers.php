@@ -136,3 +136,83 @@ function booking_demand(PDO $pdo, int $bookingId): array
     }
     return $demand;
 }
+
+
+/** Alat yang stoknya tidak cukup untuk booking ini. Kosong berarti aman. Booking itu sendiri dikecualikan. */
+function booking_shortages(PDO $pdo, array $booking): array
+{
+    $shortages = [];
+    $stockStmt = $pdo->prepare(
+        'SELECT total_units - unavailable_units FROM equipment_stocks WHERE equipment_id = ? AND basecamp_id = ?'
+    );
+    $overlap = "b.basecamp_id = ? AND b.booking_status IN ('pending', 'confirmed', 'rented') AND b.id <> ?
+                AND b.start_date <= ? AND b.end_date >= ?";
+    $direct = $pdo->prepare(
+        "SELECT COALESCE(SUM(bi.quantity), 0) FROM booking_items bi
+         JOIN bookings b ON b.id = bi.booking_id
+         WHERE bi.equipment_id = ? AND $overlap"
+    );
+    $viaPackage = $pdo->prepare(
+        "SELECT COALESCE(SUM(bi.quantity * pi.quantity), 0) FROM booking_items bi
+         JOIN package_items pi ON pi.package_id = bi.package_id
+         JOIN bookings b ON b.id = bi.booking_id
+         WHERE pi.equipment_id = ? AND $overlap"
+    );
+    $nameStmt = $pdo->prepare('SELECT name FROM equipment WHERE id = ?');
+
+    foreach (booking_demand($pdo, (int) $booking['id']) as $equipmentId => $needed) {
+        $stockStmt->execute([$equipmentId, $booking['basecamp_id']]);
+        $usable = (int) ($stockStmt->fetchColumn() ?: 0);
+        $args = [$equipmentId, $booking['basecamp_id'], $booking['id'], $booking['end_date'], $booking['start_date']];
+        $direct->execute($args);
+        $viaPackage->execute($args);
+        $available = $usable - (int) $direct->fetchColumn() - (int) $viaPackage->fetchColumn();
+        if ($available < $needed) {
+            $nameStmt->execute([$equipmentId]);
+            $shortages[] = [
+                'equipment_id' => $equipmentId,
+                'name'         => $nameStmt->fetchColumn() ?: $equipmentId,
+                'needed'       => $needed,
+                'available'    => max(0, $available),
+            ];
+        }
+    }
+    return $shortages;
+}
+
+
+/* ---------- Format tampilan (dipakai halaman staff) ---------- */
+
+function bulan_pendek(int $n): string
+{
+    $b = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return $b[$n] ?? '';
+}
+
+/** Inisial dua huruf dari nama: "Raka Mahendra" → "RM". */
+function inisial(string $nama): string
+{
+    $s = '';
+    foreach (array_slice(preg_split('/\s+/', trim($nama)), 0, 2) as $p) {
+        $s .= mb_strtoupper(mb_substr($p, 0, 1));
+    }
+    return $s !== '' ? $s : '?';
+}
+
+/** "20 - 22 Des 2026" atau "30 Nov - 2 Des 2026". */
+function rentang_tanggal(string $a, string $b): string
+{
+    $ta = strtotime($a);
+    $tb = strtotime($b);
+    if (date('Y-n', $ta) === date('Y-n', $tb)) {
+        return date('j', $ta) . ' - ' . date('j', $tb) . ' ' . bulan_pendek((int) date('n', $tb)) . ' ' . date('Y', $tb);
+    }
+    return date('j', $ta) . ' ' . bulan_pendek((int) date('n', $ta)) . ' - ' . date('j', $tb) . ' ' . bulan_pendek((int) date('n', $tb)) . ' ' . date('Y', $tb);
+}
+
+/** "24 Nov 14:15 WIB". */
+function waktu_pendek(string $dt): string
+{
+    $t = strtotime($dt);
+    return date('j', $t) . ' ' . bulan_pendek((int) date('n', $t)) . ' ' . date('H:i', $t) . ' WIB';
+}

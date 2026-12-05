@@ -1,9 +1,191 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 $pageTitle = "Dashboard Staff";
 $bodyClass = "bg-surface font-body-md text-body-md text-on-surface antialiased";
 $activeMenu = 'dashboard';
+require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/staff_helpers.php';
+
+$pdo = db();
+$tgl = fn(string $d): string => date('j', strtotime($d)) . ' ' . bulan_pendek((int) date('n', strtotime($d)));
+$one = fn(string $sql) => $pdo->query($sql)->fetchColumn();
+
+// KPI
+$kpiSewa    = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status IN ('confirmed','rented') AND CURDATE() BETWEEN start_date AND end_date");
+$kpiRented  = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status = 'rented'");
+$kpiReady   = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status = 'confirmed'");
+$kpiCancel  = (int) $one("SELECT COUNT(*) FROM cancellations WHERE status = 'pending'");
+$row = $pdo->query("SELECT COUNT(*) n, COALESCE(SUM(total_amount), 0) s FROM bookings WHERE booking_status = 'pending'")->fetch();
+$kpiPending = (int) $row['n'];
+$kpiPendingValue = (float) $row['s'];
+$row = $pdo->query(
+    "SELECT COUNT(*) n, COALESCE(SUM(total_amount), 0) s FROM bookings
+     WHERE payment_status = 'paid' AND booking_status IN ('confirmed','rented','completed')
+       AND created_at >= CURDATE() - INTERVAL 29 DAY
+       AND created_at < CURDATE() + INTERVAL 1 DAY"
+)->fetch();
+$kpiRevenue = (float) $row['s'];
+$kpiAvg = (int) $row['n'] > 0 ? $kpiRevenue / (int) $row['n'] : 0;
+
+// Grafik 14 hari: jumlah sewa aktif per hari (lunas/berjalan dan masih pending)
+$stmt = $pdo->prepare(
+    "SELECT COALESCE(SUM(booking_status IN ('confirmed','rented','completed')), 0) a,
+            COALESCE(SUM(booking_status = 'pending'), 0) p
+     FROM bookings
+     WHERE ? BETWEEN start_date AND end_date AND booking_status IN ('pending','confirmed','rented','completed')"
+);
+$chart = [];
+$maxCount = 0;
+$peakDate = null;
+for ($i = 13; $i >= 0; $i--) {
+    $d = date('Y-m-d', strtotime("-$i day"));
+    $stmt->execute([$d]);
+    $r = $stmt->fetch();
+    $a = (int) $r['a'];
+    $p = (int) $r['p'];
+    $chart[] = ['date' => $d, 'a' => $a, 'p' => $p, 'n' => $a + $p];
+    if ($a + $p > $maxCount) {
+        $maxCount = $a + $p;
+        $peakDate = $d;
+    }
+}
+$scaleMax = max(4, (int) (ceil($maxCount / 4) * 4));
+$axis = [$scaleMax, (int) round($scaleMax * 3 / 4), (int) round($scaleMax / 2), (int) round($scaleMax / 4), 0];
+$avgDay = round(array_sum(array_column($chart, 'n')) / 14, 1);
+$chartRange = rentang_tanggal($chart[0]['date'], $chart[13]['date']);
+$peakLabel = $peakDate ? $tgl($peakDate) : '-';
+
+$unitsOut = (int) $one(
+    "SELECT COALESCE(SUM(q), 0) FROM (
+        SELECT bi.quantity AS q FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+         WHERE bi.equipment_id IS NOT NULL AND b.booking_status IN ('confirmed','rented') AND CURDATE() BETWEEN b.start_date AND b.end_date
+        UNION ALL
+        SELECT bi.quantity * pi.quantity FROM booking_items bi
+          JOIN package_items pi ON pi.package_id = bi.package_id
+          JOIN bookings b ON b.id = bi.booking_id
+         WHERE b.booking_status IN ('confirmed','rented') AND CURDATE() BETWEEN b.start_date AND b.end_date
+     ) x"
+);
+$unitsTotal = (int) $one('SELECT COALESCE(SUM(total_units - unavailable_units), 0) FROM equipment_stocks');
+$util = $unitsTotal > 0 ? round($unitsOut / $unitsTotal * 100, 1) : 0;
+
+// Antrean siap ambil
+$queue = $pdo->query(
+    "SELECT b.id, b.booking_code, b.renter_name, b.start_date, bc.city
+     FROM bookings b JOIN basecamps bc ON bc.id = b.basecamp_id
+     WHERE b.booking_status = 'confirmed' ORDER BY b.start_date ASC, b.id ASC LIMIT 5"
+)->fetchAll();
+
+// Peringatan stok
+$alerts = $pdo->query(
+    "SELECT e.name,
+            SUM(s.total_units) AS t,
+            SUM(s.unavailable_units) AS u
+     FROM equipment e
+     JOIN equipment_stocks s ON s.equipment_id = e.id
+     WHERE e.is_active = 1
+     GROUP BY e.id, e.name
+     HAVING SUM(s.unavailable_units) > 0
+         OR (SUM(s.total_units) - SUM(s.unavailable_units)) <= 2
+     ORDER BY (SUM(s.total_units) - SUM(s.unavailable_units)) ASC
+     LIMIT 5"
+)->fetchAll();
+
+
+// Filter transaksi terbaru.
+$search = is_string($_GET['q'] ?? null)
+    ? trim($_GET['q']) : '';
+
+$filterStatus = is_string($_GET['status'] ?? null)
+    ? $_GET['status'] : '';
+
+$filterBasecamp = is_string($_GET['basecamp'] ?? null)
+    ? $_GET['basecamp'] : '';
+
+$basecamps = $pdo->query(
+    "SELECT id, city FROM basecamps ORDER BY city"
+)->fetchAll(PDO::FETCH_ASSOC);
+
+$totalBookings = (int) $pdo->query(
+    "SELECT COUNT(*) FROM bookings"
+)->fetchColumn();
+
+$sql = "
+    SELECT
+        b.id,
+        b.booking_code,
+        b.renter_name,
+        b.renter_phone,
+        b.destination_mountain,
+        b.start_date,
+        b.end_date,
+        b.total_days,
+        b.total_amount,
+        b.booking_status,
+        b.payment_status,
+        b.created_at,
+        bc.city AS basecamp
+    FROM bookings b
+    JOIN basecamps bc ON bc.id = b.basecamp_id
+    WHERE 1=1
+";
+
+$params = [];
+
+if ($search !== '') {
+
+    $sql .= " AND (
+        b.booking_code LIKE ?
+        OR b.renter_name LIKE ?
+    )";
+
+    $keyword = '%' . $search . '%';
+
+    $params[] = $keyword;
+    $params[] = $keyword;
+}
+
+if ($filterStatus !== '') {
+
+    $sql .= " AND b.booking_status = ?";
+    $params[] = $filterStatus;
+
+}
+
+if ($filterBasecamp !== '') {
+
+    $sql .= " AND b.basecamp_id = ?";
+    $params[] = $filterBasecamp;
+
+}
+
+$sql .= " ORDER BY b.created_at DESC, b.id DESC LIMIT 8";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+
+$recent = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$allIds = array_unique(array_merge(array_column($queue, 'id'), array_column($recent, 'id')));
+$items = [];
+if ($allIds) {
+    $ph = implode(',', array_fill(0, count($allIds), '?'));
+    $s = $pdo->prepare("SELECT booking_id, item_name, quantity FROM booking_items WHERE booking_id IN ($ph) ORDER BY id");
+    $s->execute(array_values($allIds));
+    foreach ($s->fetchAll() as $it) {
+        $items[$it['booking_id']][] = $it['quantity'] . 'x ' . $it['item_name'];
+    }
+}
+$statusUi = [
+    'pending'   => ['Menunggu Konfirmasi', 'bg-tertiary-fixed text-on-tertiary-fixed'],
+    'confirmed' => ['Siap Ambil', 'bg-secondary-fixed text-on-secondary-fixed'],
+    'rented'    => ['Sedang Disewa', 'bg-primary-fixed text-on-primary-fixed'],
+    'completed' => ['Selesai', 'bg-surface-container-high text-on-surface-variant'],
+    'rejected'  => ['Ditolak', 'bg-error-container text-on-error-container'],
+    'cancelled' => ['Dibatalkan', 'bg-error-container text-on-error-container'],
+];
+$payUi = ['paid' => 'Lunas', 'pending' => 'Menunggu bayar', 'unpaid' => 'Belum bayar', 'refunded' => 'Refund'];
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="w-full pt-16 bg-surface"><div class="flex flex-col w-full">
@@ -27,13 +209,20 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span class="material-symbols-outlined text-[19px] transition-transform duration-500" id="refresh-icon">refresh</span>
 <span>Muat Ulang Data</span>
 </button>
-<button class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-label-lg font-semibold transition-colors shadow-sm">
+<button class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-label-lg font-semibold transition-colors shadow-sm"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian')) ?>'">
 <span class="material-symbols-outlined text-[19px] text-secondary">file_download</span>
 <span>Ekspor Laporan Harian (.CSV)</span>
 </button>
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-label-lg font-bold transition-all shadow-md active:scale-95">
-<span class="material-symbols-outlined text-[20px]">add_circle</span>
-<span>+ Buat Reservasi Manual (Walk-in)</span>
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-label-lg font-bold transition-all shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+    type="button"
+    disabled
+    title="Fitur reservasi manual belum tersedia">
+
+    <span class="material-symbols-outlined text-[20px]">add_circle</span>
+    <span>+ Buat Reservasi Manual (Walk-in)</span>
+
 </button>
 </div>
 </div>
@@ -45,7 +234,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface-variant font-medium">Sewa Hari Ini</span>
-<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1">48 Unit</span>
+<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1"><?= (int) $kpiSewa ?> Booking</span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-secondary-container text-on-secondary-fixed flex items-center justify-center shrink-0">
 <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">camping</span>
@@ -54,9 +243,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">trending_up</span>
-<span>+12.5% vs kemarin</span>
+<span>Sewa aktif hari ini</span>
 </div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">36 Sedang di Lapangan • 12 Siap Ambil</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant"><?= (int) $kpiRented ?> Sedang di Lapangan &bull; <?= (int) $kpiReady ?> Siap Ambil</span>
 </div>
 </div>
 <!-- KPI 2: Pembatalan Menunggu -->
@@ -65,7 +254,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface-variant font-medium">Pembatalan Menunggu</span>
-<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1">2 Permohonan</span>
+<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1"><?= (int) $kpiCancel ?> Permohonan</span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
 <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">event_busy</span>
@@ -74,11 +263,11 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">warning</span>
-<span>Perlu Tindakan H-1</span>
+<span>Menunggu Keputusan</span>
 </div>
 <div class="flex items-center justify-between text-label-sm font-label-sm mt-0.5">
-<span class="text-on-surface-variant">1 Cuaca Ekstrem BMKG • 1 Pribadi</span>
-<a class="text-tertiary hover:underline font-bold inline-flex items-center gap-0.5" href="#">Tinjau →</a>
+<span class="text-on-surface-variant">Menunggu keputusan staff</span>
+<a class="text-tertiary hover:underline font-bold inline-flex items-center gap-0.5" href="<?= e(url("staff/pembatalan.php")) ?>">Tinjau →</a>
 </div>
 </div>
 </div>
@@ -88,7 +277,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface-variant font-medium">Booking Perlu Konfirmasi</span>
-<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1">5 Pesanan</span>
+<span class="font-headline-md text-headline-md text-on-surface font-bold mt-1"><?= (int) $kpiPending ?> Pesanan</span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center shrink-0">
 <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">pending_actions</span>
@@ -100,18 +289,18 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span>Prioritas &lt; 2 Jam</span>
 </div>
 <div class="flex items-center justify-between text-label-sm font-label-sm mt-0.5">
-<span class="text-on-surface-variant">Total Nilai: Rp1.150.000</span>
-<a class="text-primary hover:underline font-bold inline-flex items-center gap-0.5" href="#">Verifikasi →</a>
+<span class="text-on-surface-variant">Total Nilai: <?= e(rupiah($kpiPendingValue)) ?></span>
+<a class="text-primary hover:underline font-bold inline-flex items-center gap-0.5" href="<?= e(url("staff/reservasi.php")) ?>">Verifikasi →</a>
 </div>
 </div>
 </div>
-<!-- KPI 4: Pendapatan Bulan Ini -->
+<!-- KPI 4: Pendapatan 30 Hari Terakhir -->
 <div class="bg-surface-container-lowest rounded-xl p-5 shadow-sm flex flex-col justify-between transition-all hover:shadow-md relative overflow-hidden group">
 <div class="absolute -right-4 -bottom-4 w-24 h-24 rounded-full bg-secondary-fixed/40 pointer-events-none group-hover:scale-110 transition-transform"></div>
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface-variant font-medium">Pendapatan Bulan Ini</span>
-<span class="font-headline-md text-headline-md text-primary font-bold mt-1">Rp94.620.000</span>
+<span class="font-label-md text-label-md text-on-surface-variant font-medium">Nilai Booking Lunas 30 Hari Terakhir</span>
+<span class="font-headline-md text-headline-md text-primary font-bold mt-1"><?= e(rupiah($kpiRevenue)) ?></span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0">
 <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">payments</span>
@@ -120,9 +309,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
-<span>+18.2% vs target Q4</span>
+<span>Dari booking lunas</span>
 </div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Rerata Keranjang: Rp196.300/transaksi</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Rerata Keranjang: <?= e(rupiah($kpiAvg)) ?>/transaksi</span>
 </div>
 </div>
 </div>
@@ -136,29 +325,28 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span class="material-symbols-outlined text-primary text-[20px]">bar_chart</span>
 <h2 class="font-headline-sm text-headline-sm text-on-surface font-bold">Penyewaan 14 Hari Terakhir</h2>
 </div>
-<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Fluktuasi volume gear keluar masuk basecamp 11 Okt - 24 Okt 2024</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Jumlah sewa aktif per hari, <?= e($chartRange) ?></p>
 </div>
-<!-- Filter Category Pills -->
-<div class="inline-flex p-1 rounded-xl bg-surface-container-low gap-1 overflow-x-auto max-w-full">
-<button class="px-3 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-label-sm font-bold shadow-xs whitespace-nowrap">Semua Gear</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Tenda &amp; Shelter</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Carrier &amp; Trekking</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Cooking Set</button>
+<!-- Chart Period Indicator -->
+<div class="inline-flex p-1 rounded-xl bg-surface-container-low gap-1">
+    <span class="px-3 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-label-sm font-bold shadow-xs">
+        Semua Gear - 14 Hari
+    </span>
 </div>
 </div>
 <!-- Chart Legend -->
 <div class="flex items-center gap-6 pt-1 text-label-sm font-label-sm">
 <div class="flex items-center gap-2">
 <span class="w-3 h-3 rounded bg-primary"></span>
-<span class="text-on-surface font-semibold">Selesai / Aktif di Lapangan</span>
+<span class="text-on-surface font-semibold">Terkonfirmasi / Disewa / Selesai</span>
 </div>
 <div class="flex items-center gap-2">
 <span class="w-3 h-3 rounded bg-secondary-fixed-dim"></span>
-<span class="text-on-surface font-semibold">Booking Baru Terkonfirmasi</span>
+<span class="text-on-surface font-semibold">Menunggu Konfirmasi</span>
 </div>
 <div class="ml-auto hidden sm:flex items-center gap-1.5 text-on-surface-variant">
 <span class="w-2 h-2 rounded-full bg-tertiary-fixed-dim"></span>
-<span>Target Harian: 25 Unit</span>
+<span>Skala menyesuaikan data</span>
 </div>
 </div>
 <!-- Visual Bar Chart Container -->
@@ -166,212 +354,90 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <!-- Background Y-Axis Gridlines -->
 <div class="absolute inset-0 flex flex-col justify-between pointer-events-none pr-2">
 <div class="flex items-center w-full gap-3">
-<span class="font-label-sm text-label-sm text-outline w-6 text-right">40</span>
+<span class="font-label-sm text-label-sm text-outline w-6 text-right"><?= $axis[0] ?></span>
 <div class="flex-1 border-b border-surface-container-highest opacity-70"></div>
 </div>
 <div class="flex items-center w-full gap-3">
-<span class="font-label-sm text-label-sm text-outline w-6 text-right">30</span>
+<span class="font-label-sm text-label-sm text-outline w-6 text-right"><?= $axis[1] ?></span>
 <div class="flex-1 border-b border-surface-container-highest opacity-70"></div>
 </div>
 <div class="flex items-center w-full gap-3">
-<span class="font-label-sm text-label-sm text-outline w-6 text-right">20</span>
+<span class="font-label-sm text-label-sm text-outline w-6 text-right"><?= $axis[2] ?></span>
 <div class="flex-1 border-b border-surface-container-highest opacity-70"></div>
 </div>
 <div class="flex items-center w-full gap-3">
-<span class="font-label-sm text-label-sm text-outline w-6 text-right">10</span>
+<span class="font-label-sm text-label-sm text-outline w-6 text-right"><?= $axis[3] ?></span>
 <div class="flex-1 border-b border-surface-container-highest opacity-70"></div>
 </div>
 <div class="flex items-center w-full gap-3">
-<span class="font-label-sm text-label-sm text-outline w-6 text-right">0</span>
+<span class="font-label-sm text-label-sm text-outline w-6 text-right"><?= $axis[4] ?></span>
 <div class="flex-1 border-b border-surface-container-highest"></div>
 </div>
 </div>
 <!-- 14 Dynamic Day Bars -->
-<div class="relative z-10 grid grid-cols-14 gap-1.5 sm:gap-2 h-48 pl-9 pr-1 items-end">
-<!-- Day 1: 11 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 52%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 35%;"></div>
-<div class="w-full bg-primary" style="height: 65%;"></div>
+<div class="relative z-10 grid gap-1.5 sm:gap-2 h-48 pl-9 pr-1 items-end" style="grid-template-columns: repeat(14, minmax(0, 1fr));">
+<?php foreach ($chart as $i => $c):
+    $h = (int) round($c['n'] / $scaleMax * 100);
+    $aPct = $c['n'] > 0 ? (int) round($c['a'] / $c['n'] * 100) : 0;
+    $isToday = $i === 13;
+?>
+<div class="flex flex-col items-center h-full justify-end group cursor-pointer" title="<?= e($tgl($c['date'])) ?>: <?= (int) $c['n'] ?> booking">
+<?php if ($c['n'] > 0): ?>
+<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110<?= $isToday ? ' ring-2 ring-primary' : '' ?>" style="height: <?= $h ?>%;">
+<div class="w-full bg-secondary-fixed-dim" style="height: <?= 100 - $aPct ?>%;"></div>
+<div class="w-full bg-primary" style="height: <?= $aPct ?>%;"></div>
 </div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2 group-hover:font-bold">11</span>
+<?php endif; ?>
+<span class="font-label-sm text-label-sm <?= $isToday ? 'text-primary font-bold' : 'text-on-surface-variant' ?> mt-2"><?= $isToday ? 'Kini' : e(date('j', strtotime($c['date']))) ?></span>
 </div>
-<!-- Day 2: 12 Okt (Weekend) -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 82%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 30%;"></div>
-<div class="w-full bg-primary" style="height: 70%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-primary font-bold mt-2">12</span>
-</div>
-<!-- Day 3: 13 Okt (Weekend) -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 78%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 25%;"></div>
-<div class="w-full bg-primary" style="height: 75%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-primary font-bold mt-2">13</span>
-</div>
-<!-- Day 4: 14 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 40%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 40%;"></div>
-<div class="w-full bg-primary" style="height: 60%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">14</span>
-</div>
-<!-- Day 5: 15 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 45%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 35%;"></div>
-<div class="w-full bg-primary" style="height: 65%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">15</span>
-</div>
-<!-- Day 6: 16 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 55%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 30%;"></div>
-<div class="w-full bg-primary" style="height: 70%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">16</span>
-</div>
-<!-- Day 7: 17 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 65%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 38%;"></div>
-<div class="w-full bg-primary" style="height: 62%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">17</span>
-</div>
-<!-- Day 8: 18 Okt (Weekend Peak - With Tooltip Badge) -->
-<div class="flex flex-col items-center h-full justify-end relative group cursor-pointer">
-<!-- Floating peak tooltip badge -->
-<div class="absolute -top-12 left-1/2 -translate-x-1/2 bg-inverse-surface text-inverse-on-surface px-2.5 py-1 rounded-lg text-label-sm whitespace-nowrap shadow-md z-20 flex items-center gap-1.5 pointer-events-none">
-<span class="w-1.5 h-1.5 rounded-full bg-tertiary-fixed"></span>
-<span>Peak: 38 Unit</span>
-</div>
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden ring-2 ring-tertiary/40 group-hover:ring-tertiary transition-all" style="height: 94%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 25%;"></div>
-<div class="w-full bg-primary" style="height: 75%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-primary font-bold mt-2">18</span>
-</div>
-<!-- Day 9: 19 Okt (Weekend Peak) -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 90%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 28%;"></div>
-<div class="w-full bg-primary" style="height: 72%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-primary font-bold mt-2">19</span>
-</div>
-<!-- Day 10: 20 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 60%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 35%;"></div>
-<div class="w-full bg-primary" style="height: 65%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">20</span>
-</div>
-<!-- Day 11: 21 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 48%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 33%;"></div>
-<div class="w-full bg-primary" style="height: 67%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">21</span>
-</div>
-<!-- Day 12: 22 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 58%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 30%;"></div>
-<div class="w-full bg-primary" style="height: 70%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">22</span>
-</div>
-<!-- Day 13: 23 Okt -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden transition-all duration-300 group-hover:brightness-110" style="height: 70%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 42%;"></div>
-<div class="w-full bg-primary" style="height: 58%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary mt-2">23</span>
-</div>
-<!-- Day 14: 24 Okt (Hari Ini) -->
-<div class="flex flex-col items-center h-full justify-end group cursor-pointer">
-<div class="w-full flex flex-col gap-0.5 rounded-t-md overflow-hidden ring-2 ring-primary bg-primary/10" style="height: 80%;">
-<div class="w-full bg-secondary-fixed-dim" style="height: 35%;"></div>
-<div class="w-full bg-primary" style="height: 65%;"></div>
-</div>
-<span class="font-label-sm text-label-sm text-primary font-bold mt-2">Kini</span>
-</div>
+<?php endforeach; ?>
 </div>
 </div>
 <!-- Summary Footer Pill -->
 <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low text-label-sm font-label-sm text-on-surface-variant">
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-[18px] text-primary">insights</span>
-<span class="font-semibold text-on-surface">Rerata Harian: 28 Unit/Hari</span>
+<span class="font-semibold text-on-surface">Rerata Harian: <?= e((string) $avgDay) ?> Booking/Hari</span>
 </div>
 <div class="flex items-center gap-1.5">
 <span class="w-2 h-2 rounded-full bg-primary"></span>
-<span>Tingkat Utilisasi Gear Basecamp: <strong class="text-on-surface">84.6%</strong></span>
+<span>Tingkat Utilisasi Gear: <strong class="text-on-surface"><?= e((string) $util) ?>%</strong></span>
 </div>
 <div class="flex items-center gap-1.5">
 <span class="material-symbols-outlined text-[16px] text-tertiary">event_available</span>
-<span>Puncak Aktivitas: <strong class="text-on-surface">Jumat &amp; Sabtu</strong></span>
+<span>Puncak Aktivitas: <strong class="text-on-surface"><?= e($peakLabel) ?></strong></span>
 </div>
 </div>
 </div>
 <!-- Right Column: Queue & Inventory Alerts (4 of 12 cols = ~34%) -->
 <div class="lg:col-span-4 flex flex-col gap-5">
-<!-- Card 1: Antrean Siap Ambil Hari Ini -->
+<!-- Card 1: Antrean Antrean Siap Ambil -->
 <div class="bg-surface-container-lowest rounded-xl p-5 shadow-sm flex flex-col gap-4">
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-primary text-[20px]">door_front</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Siap Ambil Hari Ini</h3>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Antrean Siap Ambil</h3>
 </div>
-<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold">3 Sesi</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold"><?= count($queue) ?> Ditampilkan</span>
 </div>
 <!-- Pickup queue list items -->
 <div class="flex flex-col gap-3">
-<!-- Item 1 -->
+<?php foreach ($queue as $q): ?>
 <div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col gap-2">
 <div class="flex items-center justify-between">
-<span class="font-label-md text-label-md font-bold text-on-surface">#CR-1110 • Ahmad Fauzi</span>
-<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-bold">Siap Serah Terima</span>
+<span class="font-label-md text-label-md font-bold text-on-surface">#<?= e($q['booking_code']) ?> &bull; <?= e($q['renter_name']) ?></span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-bold">Siap Ambil</span>
 </div>
 <div class="flex items-center gap-2 text-label-sm font-label-sm text-on-surface-variant">
 <span class="material-symbols-outlined text-[16px] text-primary">schedule</span>
-<span>09:00 WIB • Basecamp Cihampelas</span>
+<span>Ambil <?= e($tgl($q['start_date'])) ?> &bull; Basecamp <?= e($q['city']) ?></span>
 </div>
-<p class="font-label-sm text-label-sm text-on-surface-variant">1x Tenda Dome 4P Pro + Kompor Windproof</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant"><?= e(implode(' + ', array_slice($items[$q['id']] ?? [], 0, 3))) ?></p>
 </div>
-<!-- Item 2 -->
-<div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col gap-2">
-<div class="flex items-center justify-between">
-<span class="font-label-md text-label-md font-bold text-on-surface">#CR-1105 • Siti Rahmawati</span>
-<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-bold">Packing Seal QC</span>
-</div>
-<div class="flex items-center gap-2 text-label-sm font-label-sm text-on-surface-variant">
-<span class="material-symbols-outlined text-[16px] text-primary">schedule</span>
-<span>11:30 WIB • Basecamp Cihampelas</span>
-</div>
-<p class="font-label-sm text-label-sm text-on-surface-variant">1x Carrier 60L Alpine + 2x Trekking Pole</p>
-</div>
-<!-- Item 3 -->
-<div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col gap-2">
-<div class="flex items-center justify-between">
-<span class="font-label-md text-label-md font-bold text-on-surface">#CR-1118 • Hendra Wijaya</span>
-<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-bold">Verifikasi Identitas</span>
-</div>
-<div class="flex items-center gap-2 text-label-sm font-label-sm text-on-surface-variant">
-<span class="material-symbols-outlined text-[16px] text-primary">schedule</span>
-<span>14:00 WIB • Pos Patakbanteng</span>
-</div>
-<p class="font-label-sm text-label-sm text-on-surface-variant">2x Sleeping Bag Goose-Down + Matras</p>
-</div>
+<?php endforeach; ?>
+<?php if (!$queue): ?>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Tidak ada antrean siap ambil.</p>
+<?php endif; ?>
 </div>
 </div>
 <!-- Card 2: Peringatan Stok Tipis & Reparasi -->
@@ -384,26 +450,24 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span class="w-2 h-2 rounded-full bg-error animate-ping"></span>
 </div>
 <div class="flex flex-col gap-2.5">
-<!-- Warning 1 -->
-<div class="p-3 rounded-xl bg-error-container/40 flex items-start justify-between gap-2">
+<?php foreach ($alerts as $a): $left = (int) $a['t'] - (int) $a['u']; $service = (int) $a['u'] > 0; ?>
+<div class="p-3 rounded-xl <?= $service ? 'bg-surface-container-low' : 'bg-error-container/40' ?> flex items-start justify-between gap-2">
 <div class="flex flex-col gap-0.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Tenda Dome Kap-4 Java</span>
-<span class="font-label-sm text-label-sm text-error font-medium">Sisa 2 unit tersedia (Tingkat sewa 93%)</span>
+<span class="font-label-md text-label-md font-bold text-on-surface"><?= e($a['name']) ?></span>
+<?php if ($service): ?>
+<span class="font-label-sm text-label-sm text-on-surface-variant"><?= (int) $a['u'] ?> unit tidak layak sewa (rusak/hilang)</span>
+<?php else: ?>
+<span class="font-label-sm text-label-sm text-error font-medium">Sisa <?= $left ?> unit layak pakai</span>
+<?php endif; ?>
 </div>
-<button class="px-2.5 py-1 rounded-lg bg-surface-container-lowest hover:bg-surface text-on-surface font-label-sm text-label-sm font-bold shadow-xs shrink-0">
-                Alokasi
-              </button>
+<?php if ($service): ?>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-semibold shrink-0">Dalam Servis</span>
+<?php endif; ?>
 </div>
-<!-- Warning 2 -->
-<div class="p-3 rounded-xl bg-surface-container-low flex items-start justify-between gap-2">
-<div class="flex flex-col gap-0.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Matras Inflatable Air-Lock</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">1 unit antrean tambal di workshop basecamp</span>
-</div>
-<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-semibold shrink-0">
-                Dalam Servis
-              </span>
-</div>
+<?php endforeach; ?>
+<?php if (!$alerts): ?>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Semua stok dalam kondisi aman.</p>
+<?php endif; ?>
 </div>
 </div>
 </div>
@@ -419,31 +483,108 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </div>
 <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Daftar reservasi terkini yang membutuhkan pemrosesan serah terima dan verifikasi staf.</p>
 </div>
+
 <!-- Filter and Search Toolbar -->
+
 <div class="flex flex-wrap items-center gap-3">
-<div class="relative flex items-center min-w-[260px]">
-<span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px]">search</span>
-<input class="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-label-md focus:outline-none focus:ring-2 focus:ring-primary" placeholder="Cari kode booking, nama..." type="text"/>
-</div>
-<div class="flex items-center gap-2">
-<select class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
-<option>Status: Semua</option>
-<option>Menunggu Konfirmasi</option>
-<option>Siap Ambil</option>
-<option>Sedang Disewa</option>
-<option>Selesai</option>
-</select>
-<select class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
-<option>Pos: Semua Basecamp</option>
-<option>Basecamp Bandung</option>
-<option>Basecamp Wonosobo</option>
-<option>Basecamp Malang</option>
-</select>
-</div>
-<a class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-label-lg font-bold transition-colors" href="#">
-<span>Semua (48)</span>
-<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
-</a>
+
+    <form method="get"
+        class="flex flex-wrap items-center gap-3">
+
+        <!-- Pencarian -->
+
+        <div class="relative flex items-center min-w-[260px]">
+
+            <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px]">
+                search
+            </span>
+
+            <input
+                class="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-label-md focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder="Cari kode booking, nama..."
+                type="search"
+                name="q"
+                value="<?= e($search) ?>">
+
+        </div>
+
+        <!-- Filter Status -->
+
+        <select
+            name="status"
+            class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
+
+            <option value="">Status: Semua</option>
+
+            <?php foreach ($statusUi as $key => $info): ?>
+
+                <option value="<?= e($key) ?>"
+                    <?= $filterStatus === $key ? 'selected' : '' ?>>
+
+                    <?= e($info[0]) ?>
+
+                </option>
+
+            <?php endforeach; ?>
+
+        </select>
+
+        <!-- Filter Basecamp -->
+
+        <select
+            name="basecamp"
+            class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
+
+            <option value="">Semua Basecamp</option>
+
+            <?php foreach ($basecamps as $bc): ?>
+
+                <option value="<?= e((string) $bc['id']) ?>"
+                    <?= $filterBasecamp === (string) $bc['id']
+                        ? 'selected' : '' ?>>
+
+                    Basecamp <?= e($bc['city']) ?>
+
+                </option>
+
+            <?php endforeach; ?>
+
+        </select>
+
+        <button
+            type="submit"
+            class="px-4 py-2 rounded-xl bg-primary text-on-primary font-semibold">
+
+            Cari
+
+        </button>
+
+        <a
+            href="<?= e(url('staff/dashboard.php')) ?>"
+            class="px-4 py-2 rounded-xl bg-surface-container text-on-surface">
+
+            Reset
+
+        </a>
+
+    </form>
+
+    <!-- Semua Reservasi -->
+
+    <a
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-label-lg font-bold transition-colors"
+        href="<?= e(url('staff/reservasi.php')) ?>">
+
+        <span>
+            Semua (<?= $totalBookings ?>)
+        </span>
+
+        <span class="material-symbols-outlined text-[18px]">
+            arrow_forward
+        </span>
+
+    </a>
+
 </div>
 </div>
 <!-- Modern Responsive Table -->
@@ -461,283 +602,80 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-surface-container font-body-sm text-body-sm">
-<!-- Row 1 -->
+<?php foreach ($recent as $r):
+    [$stLabel, $stCls] = $statusUi[$r['booking_status']] ?? [$r['booking_status'], 'bg-surface-container text-on-surface'];
+    $its = $items[$r['id']] ?? [];
+?>
 <tr class="hover:bg-surface-container-low/50 transition-colors">
 <td class="py-4 px-4 align-top">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md font-bold text-primary">#CR-1110</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">24 Okt • 14:15 WIB</span>
-<span class="font-label-sm text-label-sm text-secondary font-medium">Basecamp BDG</span>
+<span class="font-label-md text-label-md font-bold text-primary">#<?= e($r['booking_code']) ?></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant"><?= e(waktu_pendek($r['created_at'])) ?></span>
+<span class="font-label-sm text-label-sm text-secondary font-medium">Basecamp <?= e($r['basecamp']) ?></span>
 </div>
 </td>
 <td class="py-4 px-4 align-top">
 <div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Ahmad Fauzi</span>
-<span class="material-symbols-outlined text-secondary text-[16px]" style="font-variation-settings: 'FILL' 1;">verified</span>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">0812-9876-5432</span>
+<span class="font-label-md text-label-md font-bold text-on-surface"><?= e($r['renter_name']) ?></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant"><?= e($r['renter_phone']) ?></span>
 <div class="inline-flex items-center gap-1 text-label-sm text-tertiary mt-1">
 <span class="material-symbols-outlined text-[14px]">hiking</span>
-<span>Gn. Prau (2.565 mdpl)</span>
+<span><?= e($r['destination_mountain']) ?></span>
 </div>
 </div>
 </td>
 <td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1 max-w-[200px]">
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Compact olive green dome tent packed tightly in waterproof ripstop compression bag on sand ground" src="<?= asset('images/tenda-dome.jpg') ?>"/>
-<span class="text-on-surface leading-tight font-medium text-label-sm">1x Tenda Dome 4P Double Layer</span>
-</div>
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Portable brass camping gas stove ultralight folding burner gear for hiking adventures" src="<?= asset('images/kompor-portable.jpg') ?>"/>
-<span class="text-on-surface-variant leading-tight text-label-sm">1x Kompor Windproof Ultralight</span>
-</div>
+<div class="flex flex-col gap-1 max-w-[220px]">
+<?php foreach (array_slice($its, 0, 3) as $label): ?>
+<span class="text-on-surface leading-tight font-medium text-label-sm"><?= e($label) ?></span>
+<?php endforeach; ?>
+<?php if (count($its) > 3): ?><span class="text-outline text-label-sm">+ <?= count($its) - 3 ?> item lainnya</span><?php endif; ?>
 </div>
 </td>
 <td class="py-4 px-4 align-top">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md font-semibold text-on-surface">20 - 22 Des 2024</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Durasi: 2 Hari (Weekend)</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface"><?= e(rentang_tanggal($r['start_date'], $r['end_date'])) ?></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Durasi: <?= (int) $r['total_days'] ?> Hari</span>
 </div>
 </td>
 <td class="py-4 px-4 align-top">
 <div class="flex flex-col gap-1">
-<span class="font-label-md text-label-md font-bold text-on-surface">Rp230.000</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Inc. Dep Rp50k</span>
+<span class="font-label-md text-label-md font-bold text-on-surface"><?= e(rupiah((float) $r['total_amount'])) ?></span>
 <span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary font-semibold">
 <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-<span>Lunas (BCA VA)</span>
+<span><?= e($payUi[$r['payment_status']] ?? $r['payment_status']) ?></span>
 </span>
 </div>
 </td>
 <td class="py-4 px-4 align-top">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
-<span class="material-symbols-outlined text-[14px]">hourglass_top</span>
-<span>Menunggu Konfirmasi</span>
-</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full <?= $stCls ?> font-label-sm text-label-sm font-bold"><?= e($stLabel) ?></span>
 </td>
 <td class="py-4 px-4 align-top text-right">
 <div class="inline-flex items-center gap-1.5">
-<button class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold transition-colors">
-                    Konfirmasi
-                  </button>
-<button class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat Rincian">
+<?php if ($r['booking_status'] === 'pending'): ?>
+<form method="post" action="<?= e(url('actions/reservasi/confirm.php')) ?>">
+<?= csrf_field() ?>
+<input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+<button name="decision" value="confirm" type="submit" class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold transition-colors">Konfirmasi</button>
+</form>
+<?php endif; ?>
+<a href="<?= e(url('staff/reservasi.php')) ?>" class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat di Reservasi">
 <span class="material-symbols-outlined text-[18px]">visibility</span>
-</button>
+</a>
 </div>
 </td>
 </tr>
-<!-- Row 2 -->
-<tr class="hover:bg-surface-container-low/50 transition-colors">
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-bold text-primary">#CR-1105</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">24 Okt • 11:20 WIB</span>
-<span class="font-label-sm text-label-sm text-secondary font-medium">Basecamp BDG</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Siti Rahmawati</span>
-<span class="material-symbols-outlined text-secondary text-[16px]" style="font-variation-settings: 'FILL' 1;">verified</span>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">0857-1122-3344</span>
-<div class="inline-flex items-center gap-1 text-label-sm text-tertiary mt-1">
-<span class="material-symbols-outlined text-[14px]">hiking</span>
-<span>Gn. Gede Pangrango</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1 max-w-[200px]">
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Rugged mountain expedition backpack 60 liters deep forest green with straps and rain cover on clean studio background" src="<?= asset('images/carrier-hiking.jpg') ?>"/>
-<span class="text-on-surface leading-tight font-medium text-label-sm">1x Carrier 60L Alpine Pro</span>
-</div>
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Pair of carbon fiber collapsible trekking poles with cork grips resting on rock terrain" src="<?= asset('images/carrier-hiking.jpg') ?>"/>
-<span class="text-on-surface-variant leading-tight text-label-sm">2x Trekking Pole Carbon</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-semibold text-on-surface">21 - 24 Des 2024</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Durasi: 3 Hari</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1">
-<span class="font-label-md text-label-md font-bold text-on-surface">Rp315.000</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Inc. Dep Rp75k</span>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-<span>Lunas (Mandiri VA)</span>
-</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-bold">
-<span class="material-symbols-outlined text-[14px]">check_circle</span>
-<span>Siap Ambil</span>
-</span>
-</td>
-<td class="py-4 px-4 align-top text-right">
-<div class="inline-flex items-center gap-1.5">
-<button class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold transition-colors inline-flex items-center gap-1">
-<span class="material-symbols-outlined text-[16px]">print</span>
-<span>Surat Jalan</span>
-</button>
-<button class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat Rincian">
-<span class="material-symbols-outlined text-[18px]">visibility</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- Row 3 -->
-<tr class="hover:bg-surface-container-low/50 transition-colors">
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-bold text-primary">#CR-1101</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">23 Okt • 18:45 WIB</span>
-<span class="font-label-sm text-label-sm text-secondary font-medium">Basecamp WNSB</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Budi Santoso</span>
-<span class="material-symbols-outlined text-secondary text-[16px]" style="font-variation-settings: 'FILL' 1;">verified</span>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">0813-4455-6677</span>
-<div class="inline-flex items-center gap-1 text-label-sm text-tertiary mt-1">
-<span class="material-symbols-outlined text-[14px]">hiking</span>
-<span>Gn. Sindoro Kledung</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1 max-w-[200px]">
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Technical lightweight goose down sleeping bag rolled in stuff sack warm yellow and charcoal fabric" src="<?= asset('images/sleeping-bag.jpg') ?>"/>
-<span class="text-on-surface leading-tight font-medium text-label-sm">2x Sleeping Bag Goose-Down</span>
-</div>
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Waterproof silicone coated camping flysheet tarp green neatly folded with guy lines" src="<?= asset('images/tenda-dome.jpg') ?>"/>
-<span class="text-on-surface-variant leading-tight text-label-sm">1x Flysheet 3x4 Hexa</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-semibold text-on-surface">23 - 25 Des 2024</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Durasi: 2 Hari</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1">
-<span class="font-label-md text-label-md font-bold text-on-surface">Rp185.000</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Inc. Dep Rp40k</span>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-<span>Lunas (QRIS)</span>
-</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold">
-<span class="material-symbols-outlined text-[14px]">terrain</span>
-<span>Sedang Disewa</span>
-</span>
-</td>
-<td class="py-4 px-4 align-top text-right">
-<div class="inline-flex items-center gap-1.5">
-<button class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold transition-colors inline-flex items-center gap-1">
-<span class="material-symbols-outlined text-[16px]">assignment_turned_in</span>
-<span>Inspeksi Kembali</span>
-</button>
-<button class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat Rincian">
-<span class="material-symbols-outlined text-[18px]">visibility</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- Row 4 -->
-<tr class="hover:bg-surface-container-low/50 transition-colors">
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-bold text-primary">#CR-1098</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">22 Okt • 09:10 WIB</span>
-<span class="font-label-sm text-label-sm text-secondary font-medium">Basecamp BDG</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-label-md text-label-md font-bold text-on-surface">Dian Prasetyo</span>
-<span class="material-symbols-outlined text-secondary text-[16px]" style="font-variation-settings: 'FILL' 1;">verified</span>
-</div>
-<span class="font-label-sm text-label-sm text-on-surface-variant">0821-3322-1100</span>
-<div class="inline-flex items-center gap-1 text-label-sm text-tertiary mt-1">
-<span class="material-symbols-outlined text-[14px]">hiking</span>
-<span>Taman Hutan Dago</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1 max-w-[200px]">
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Lightweight 1 person solo backpacking tent ultralight setup orange and grey on mountain ridge" src="<?= asset('images/carrier-hiking.jpg') ?>"/>
-<span class="text-on-surface leading-tight font-medium text-label-sm">1x Tenda Solo Ultralight 1P</span>
-</div>
-<div class="flex items-center gap-2">
-<img class="w-8 h-8 rounded-lg object-cover bg-surface-container shrink-0" data-alt="Compact self-inflating camping sleep pad mat rolled up with strap" src="<?= asset('images/sleeping-bag.jpg') ?>"/>
-<span class="text-on-surface-variant leading-tight text-label-sm">1x Matras Tiup Pad</span>
-</div>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col">
-<span class="font-label-md text-label-md font-semibold text-on-surface">22 - 24 Des 2024</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Durasi: 2 Hari</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<div class="flex flex-col gap-1">
-<span class="font-label-md text-label-md font-bold text-on-surface">Rp140.000</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Deposit Rp30k Dikembalikan</span>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-on-surface-variant font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-outline"></span>
-<span>Selesai (BCA VA)</span>
-</span>
-</div>
-</td>
-<td class="py-4 px-4 align-top">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-bold">
-<span class="material-symbols-outlined text-[14px]">task_alt</span>
-<span>Selesai / Kembali</span>
-</span>
-</td>
-<td class="py-4 px-4 align-top text-right">
-<div class="inline-flex items-center gap-1.5">
-<button class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold transition-colors">
-                    Arsip
-                  </button>
-<button class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat Rincian">
-<span class="material-symbols-outlined text-[18px]">visibility</span>
-</button>
-</div>
-</td>
-</tr>
+<?php endforeach; ?>
+<?php if (!$recent): ?>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada transaksi yang ditemukan.</td></tr>
+<?php endif; ?>
 </tbody>
 </table>
 </div>
 <!-- Table Pagination Bar -->
 <div class="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-label-sm font-label-sm text-on-surface-variant">
-<span>Menampilkan <strong>4</strong> dari <strong>48</strong> reservasi aktif • Halaman <strong>1</strong> dari <strong>12</strong></span>
-<div class="flex items-center gap-1">
+<span>Menampilkan <strong><?= count($recent) ?></strong> reservasi terbaru. <a class="text-primary font-bold hover:underline" href="<?= e(url("staff/reservasi.php")) ?>">Lihat semua</a></span>
+<div class="hidden">
 <button class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold transition-colors disabled:opacity-50" disabled="">
             Sebelumnya
           </button>
@@ -755,15 +693,12 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </div>
 </div>
 <script>
-  // Simple micro-interaction for refresh button spin
-  document.getElementById('btn-refresh')?.addEventListener('click', function() {
-    const icon = document.getElementById('refresh-icon');
-    if (icon) {
-      icon.classList.add('rotate-180');
-      setTimeout(() => {
-        icon.classList.remove('rotate-180');
-      }, 500);
-    }
-  });
-</script></main>
+document.getElementById('btn-refresh')
+    ?.addEventListener('click', function () {
+        window.location.reload();
+    });
+</script>
+
+</main>
+
 <?php require __DIR__ . '/../includes/layout_staff_bottom.php'; ?>

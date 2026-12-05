@@ -9,7 +9,8 @@
 require_once __DIR__ . '/../../includes/bootstrap.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/staff_helpers.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
     http_response_code(400);
     exit('Permintaan tidak valid.');
@@ -160,6 +161,22 @@ try {
             throw new AlatFormError('Alat tidak ditemukan.');
         }
         $oldImage = $old['image_path'];
+
+// Pertahankan spesifikasi lama jika field tidak dikirim oleh form.
+$weight = array_key_exists('weight_kg', $_POST)
+    ? $weight : $old['weight_kg'];
+
+$capacity = array_key_exists('capacity_label', $_POST)
+    ? $capacity : $old['capacity_label'];
+
+$weather = array_key_exists('weather_rating', $_POST)
+    ? $weather : $old['weather_rating'];
+
+$dimensions = array_key_exists('dimensions', $_POST)
+    ? $dimensions : $old['dimensions'];
+
+$material = array_key_exists('material', $_POST)
+    ? $material : $old['material'];
         $pdo->prepare(
             'UPDATE equipment SET sku = ?, name = ?, category_id = ?, brand = ?, daily_rate = ?, weight_kg = ?,
                     capacity_label = ?, weather_rating = ?, dimensions = ?, material = ?, image_path = ?,

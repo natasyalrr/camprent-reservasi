@@ -6,16 +6,13 @@
  * Field POST: csrf, booking_id, notes,
  *   item[<equipment_id>][returned | damaged | missing | condition | notes | damaged_cost | missing_cost]
  * Aturan per alat: returned + missing = jumlah dipinjam; damaged adalah bagian dari returned.
- * condition: Prima | Perlu Cuci | Servis Ringan. Alat yang tidak dikirim dianggap kembali lengkap dan Prima.
+ * condition: Prima | Perlu Cuci | Servis Ringan. Semua baris alat wajib dikirim.
  */
 require_once __DIR__ . '/../../includes/bootstrap.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/staff_helpers.php';
-require_role(['staff', 'admin']);
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
-    http_response_code(400);
-    exit('Permintaan tidak valid.');
-}
+require_once __DIR__ . '/../../includes/staff_remaining.php';
+remaining_post(['staff', 'admin']);
 
 $pdo  = db();
 $user = current_user();
@@ -34,6 +31,14 @@ function pengembalian_int($value, string $label): int
     return $v;
 }
 
+function pengembalian_text($value, string $label): string
+{
+    if (!is_string($value)) {
+        throw new ReturnFormError("$label tidak valid.");
+    }
+    return trim($value);
+}
+
 function pengembalian_money($value, string $label): float
 {
     if ($value === null || $value === '') {
@@ -45,11 +50,12 @@ function pengembalian_money($value, string $label): float
     return round((float) $value, 2);
 }
 
-$bookingId    = (int) ($_POST['booking_id'] ?? 0);
-$generalNotes = trim((string) ($_POST['notes'] ?? ''));
+
 
 try {
-    if ($bookingId <= 0) {
+    $bookingId = filter_var($_POST['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $generalNotes = pengembalian_text($_POST['notes'] ?? '', 'Catatan');
+    if (!$bookingId) {
         throw new ReturnFormError('ID booking tidak valid.');
     }
     if (mb_strlen($generalNotes) > 1000) {
@@ -95,7 +101,7 @@ try {
     $badUnits = 0;
 
     foreach ($demand as $eid => $expected) {
-        $row = $itemsIn[$eid] ?? [];
+        $row = $itemsIn[$eid] ?? null;
         if (!is_array($row)) {
             throw new ReturnFormError("Data alat $eid tidak valid.");
         }
@@ -112,14 +118,14 @@ try {
             throw new ReturnFormError("Alat $eid: jumlah rusak ($damaged) tidak boleh melebihi yang kembali ($returned).");
         }
 
-        $cond = trim((string) ($row['condition'] ?? 'Prima'));
+        $cond = pengembalian_text($row['condition'] ?? 'Prima', 'Kondisi');
         if ($cond === '') {
             $cond = 'Prima';
         }
         if (!in_array($cond, ['Prima', 'Perlu Cuci', 'Servis Ringan'], true)) {
             throw new ReturnFormError("Kondisi alat $eid tidak valid.");
         }
-        $note = trim((string) ($row['notes'] ?? ''));
+        $note = pengembalian_text($row['notes'] ?? '', 'Catatan alat');
         if (mb_strlen($note) > 1000) {
             throw new ReturnFormError("Catatan alat $eid maksimal 1000 karakter.");
         }
@@ -148,23 +154,31 @@ try {
         $badUnits += $damaged + $missing;
     }
 
-        /* ---------- Deposit ---------- */
-    $stmt = $pdo->prepare(
-        "SELECT * FROM deposit_records WHERE booking_id = ? AND deposit_status = 'received' ORDER BY id DESC LIMIT 1 FOR UPDATE"
-    );
+    /* ---------- Deposit: alokasi seluruh deposit dalam satuan sen ---------- */
+    $stmt = $pdo->prepare("SELECT * FROM deposit_records WHERE booking_id = ? AND deposit_status = 'received' ORDER BY id FOR UPDATE");
     $stmt->execute([$bookingId]);
-    $deposit = $stmt->fetch();
-    $deduction = 0.0;
-    $depositRefund = 0.0;
-    $depositStatus = null;
-    if ($deposit) {
-        $depositAmount = (float) $deposit['deposit_amount'];
-        $deduction = min($depositAmount, $totalCost);
-        $depositRefund = $depositAmount - $deduction;
-        $depositStatus = $deduction <= 0 ? 'refunded' : ($depositRefund > 0 ? 'partially_refunded' : 'forfeited');
+    $deposits = $stmt->fetchAll();
+    $totalCents = (int) round($totalCost * 100);
+    $remainingCents = $totalCents;
+    $refundCents = 0;
+    $deductionCents = 0;
+    $depositUpdates = [];
+    foreach ($deposits as $deposit) {
+        $amount = (int) round((float) $deposit['deposit_amount'] * 100);
+        $cut = min($amount, $remainingCents);
+        $refund = $amount - $cut;
+        $remainingCents -= $cut;
+        $deductionCents += $cut;
+        $refundCents += $refund;
+        $status = $cut === 0 ? 'refunded' : ($refund > 0 ? 'partially_refunded' : 'forfeited');
+        $depositUpdates[] = ['id' => $deposit['id'], 'cut' => $cut, 'refund' => $refund, 'status' => $status];
     }
-    $covered = $deposit && $totalCost > 0 && $deduction >= $totalCost;
-    $compStatus = $covered ? 'paid' : 'pending';
+    if ($refundCents > 0 && ($_POST['refund_confirmed'] ?? '') !== '1') {
+        throw new ReturnFormError('Konfirmasi pengembalian sisa deposit setelah uang benar-benar diserahkan.');
+    }
+    $deduction = $deductionCents / 100;
+    $depositRefund = $refundCents / 100;
+    $credit = $deductionCents;
 
     /* ---------- Simpan ---------- */
     $returnStatus = 'complete';
@@ -187,11 +201,11 @@ try {
     $insDamage = $pdo->prepare(
         "INSERT INTO damage_reports (return_id, equipment_id, damage_type, quantity, description, replacement_amount,
                                      compensation_status, reported_by, resolved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'paid', NOW(), NULL))"
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? IN ('paid','waived'), NOW(), NULL))"
     );
     $updStock = $pdo->prepare(
-        'UPDATE equipment_stocks SET unavailable_units = LEAST(total_units, unavailable_units + ?)
-         WHERE equipment_id = ? AND basecamp_id = ?'
+        'UPDATE equipment_stocks SET unavailable_units = unavailable_units + ?
+         WHERE equipment_id = ? AND basecamp_id = ? AND total_units >= unavailable_units + ?'
     );
     $insInspect = $pdo->prepare(
         'INSERT INTO equipment_inspections (equipment_id, basecamp_id, condition_status, inspected_on, note, inspector_user_id)
@@ -200,26 +214,34 @@ try {
 
     foreach ($lines as $eid => $l) {
         $insItem->execute([$returnId, $eid, $l['returned'], $l['damaged'], $l['missing'], $l['condition'], $l['note']]);
-        if ($l['damaged'] > 0) {
-            $insDamage->execute([$returnId, $eid, 'damaged', $l['damaged'], $l['note'], $l['damaged_cost'], $compStatus, $user['id'], $compStatus]);
+        foreach (['damaged', 'missing'] as $kind) {
+            if ($l[$kind] <= 0) {
+                continue;
+            }
+            $gross = (int) round($l[$kind . '_cost'] * 100);
+            $applied = min($credit, $gross);
+            $credit -= $applied;
+            $net = $gross - $applied;
+            $compStatus = $net === 0 ? ($gross === 0 ? 'waived' : 'paid') : 'pending';
+            $description = $l['note'] . ' | Biaya awal Rp' . number_format($gross / 100, 2, ',', '.')
+                . '; potongan deposit Rp' . number_format($applied / 100, 2, ',', '.');
+            $insDamage->execute([$returnId, $eid, $kind, $l[$kind], $description, $net / 100, $compStatus, $user['id'], $compStatus]);
         }
-        if ($l['missing'] > 0) {
-            $insDamage->execute([$returnId, $eid, 'missing', $l['missing'], $l['note'], $l['missing_cost'], $compStatus, $user['id'], $compStatus]);
-        }
-        if ($l['damaged'] + $l['missing'] > 0) {
-            // Unit rusak/hilang tidak boleh masuk stok layak sewa.
-            $updStock->execute([$l['damaged'] + $l['missing'], $eid, $booking['basecamp_id']]);
+        $bad = $l['damaged'] + $l['missing'];
+        if ($bad > 0) {
+            $updStock->execute([$bad, $eid, $booking['basecamp_id'], $bad]);
+            if ($updStock->rowCount() !== 1) {
+                throw new ReturnFormError("Stok alat $eid tidak konsisten. Periksa stok sebelum memproses pengembalian.");
+            }
         }
         if (in_array($l['condition'], ['Perlu Cuci', 'Servis Ringan', 'Rusak'], true)) {
             $insInspect->execute([$eid, $booking['basecamp_id'], $l['condition'], $l['note'], $user['id']]);
         }
     }
 
-    if ($deposit) {
-        $pdo->prepare(
-            'UPDATE deposit_records SET deduction_amount = ?, refund_amount = ?, deposit_status = ?,
-                    refunded_at = NOW(), processed_by = ? WHERE id = ?'
-        )->execute([$deduction, $depositRefund, $depositStatus, $user['id'], $deposit['id']]);
+    foreach ($depositUpdates as $d) {
+        $pdo->prepare('UPDATE deposit_records SET deduction_amount = ?, refund_amount = ?, deposit_status = ?, refunded_at = IF(? > 0, NOW(), NULL), processed_by = ? WHERE id = ?')
+            ->execute([$d['cut']/100, $d['refund']/100, $d['status'], $d['refund'], $user['id'], $d['id']]);
     }
 
     $who = $user['nama'] ?? 'staff';
@@ -235,7 +257,7 @@ try {
         ['booking_status' => 'rented'],
         ['booking_status' => 'completed', 'return_id' => $returnId, 'return_status' => $returnStatus,
          'unit_rusak_hilang' => $badUnits, 'total_penggantian' => $totalCost,
-         'deposit_status' => $depositStatus, 'potongan_deposit' => $deduction]
+         'deposit_updates' => $depositUpdates, 'potongan_deposit' => $deduction, 'sisa_klaim' => $remainingCents / 100]
     );
     $pdo->commit();
 
@@ -243,7 +265,7 @@ try {
     if ($badUnits > 0) {
         $msg .= " Ada $badUnits unit rusak/hilang (total penggantian Rp" . number_format($totalCost, 0, ',', '.') . ').';
     }
-    if ($deposit) {
+    if ($deposits) {
         $msg .= ' Potongan deposit Rp' . number_format($deduction, 0, ',', '.')
               . ', dikembalikan Rp' . number_format($depositRefund, 0, ',', '.') . '.';
     }
@@ -254,7 +276,7 @@ try {
         $pdo->rollBack();
     }
     staff_flash($e->getMessage(), 'error');
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
