@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 $pageTitle = "Pembatalan";
 $bodyClass = "bg-surface font-body-md text-on-surface antialiased";
 $activeMenu = 'pembatalan';
@@ -15,7 +16,31 @@ $sel = "SELECT c.id, c.reason, c.status, c.refund_amount, c.refund_status, c.ref
         JOIN bookings b ON b.id = c.booking_id
         LEFT JOIN users u ON u.id = c.reviewed_by";
 $pending = $pdo->query("$sel WHERE c.status = 'pending' ORDER BY c.created_at ASC, c.id ASC")->fetchAll();
-$history = $pdo->query("$sel WHERE c.status <> 'pending' ORDER BY c.reviewed_at DESC, c.id DESC LIMIT 50")->fetchAll();
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$status = is_string($_GET['status'] ?? null) ? $_GET['status'] : '';
+if (!in_array($status, ['approved', 'rejected'], true)) $status = '';
+$where = " WHERE c.status <> 'pending'";
+$params = [];
+if ($q !== '') {
+    $where .= " AND (b.booking_code LIKE ? OR b.renter_name LIKE ?)";
+    $params = ['%' . $q . '%', '%' . $q . '%'];
+}
+if ($status !== '') {
+    $where .= ' AND c.status = ?';
+    $params[] = $status;
+}
+$count = $pdo->prepare('SELECT COUNT(*) FROM cancellations c JOIN bookings b ON b.id = c.booking_id' . $where);
+$count->execute($params);
+$total = (int) $count->fetchColumn();
+$perPage = 10;
+$pages = max(1, (int) ceil($total / $perPage));
+$page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
+$page = min($page, $pages);
+$offset = ($page - 1) * $perPage;
+$stmt = $pdo->prepare($sel . $where . " ORDER BY c.reviewed_at DESC, c.id DESC LIMIT $perPage OFFSET $offset");
+$stmt->execute($params);
+$history = $stmt->fetchAll();
+$pageUrl = fn(int $p): string => url('staff/pembatalan.php?' . http_build_query(['q' => $q, 'status' => $status, 'page' => $p]));
 
 $items = [];
 $bookingIds = array_values(array_unique(array_column($pending, 'booking_id')));
@@ -39,13 +64,13 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="max-w-2xl">
 <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary-fixed/20 text-secondary-fixed font-label-sm text-label-sm uppercase tracking-wider mb-space-sm backdrop-blur-sm">
 <span class="material-symbols-outlined text-[16px]">policy</span>
-          Prosedur Standard Operasional H-1 &amp; Force Majeure
+          Prosedur Pembatalan Sewa
         </div>
 <h1 class="font-headline-lg text-headline-lg font-headline-lg text-surface tracking-tight mb-space-xs">
           Pusat Permohonan &amp; Keputusan Pembatalan Sewa
         </h1>
 <p class="font-body-md text-body-md text-secondary-fixed-dim leading-relaxed">
-          Evaluasi klaim pembatalan sesuai ketentuan resmi: pembatalan <strong class="text-surface font-semibold">≥ H-1</strong> berhak atas pengembalian dana 100% ditambah deposit utuh. Pembatalan <strong class="text-surface font-semibold">hari H</strong> dikenakan penalti penahanan deposit, kecuali disertai surat edaran resmi cuaca ekstrem atau darurat medis.
+          Tinjau alasan pembatalan dan nominal pengembalian dana berdasarkan ketentuan sewa. Tandai refund sudah ditransfer hanya setelah transfer benar-benar dilakukan.
         </p>
 </div>
 <!-- Quick Operational Metrics -->
@@ -56,10 +81,10 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary-fixed-dim">Perlu Ditinjau</span>
 <div class="flex items-baseline gap-1.5">
-<span class="font-headline-md text-headline-md text-tertiary-fixed font-bold">2 Permohonan</span>
+<span class="font-headline-md text-headline-md text-tertiary-fixed font-bold"><?= count($pending) ?> Permohonan</span>
 <span class="w-2 h-2 rounded-full bg-tertiary-fixed-dim animate-ping"></span>
 </div>
-<span class="font-label-sm text-label-sm text-surface-container-high/80">SLA respon &lt; 30 menit</span>
+<span class="font-label-sm text-label-sm text-surface-container-high/80">Permohonan belum diputuskan</span>
 </div>
 </div>
 </div>
@@ -71,12 +96,12 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <h2 class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Menunggu Keputusan Staf</h2>
 <span class="px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold flex items-center gap-1 shadow-sm">
 <span class="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse"></span>
-          2 Antrean Prioritas
+          <?= count($pending) ?> Antrean
         </span>
 </div>
 <span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1">
 <span class="material-symbols-outlined text-[16px]">sync</span>
-        Sinkronisasi otomatis aktif
+        Data saat halaman dimuat
       </span>
 </div>
 <!-- Active Cards Grid -->
@@ -155,7 +180,7 @@ Panel Keputusan &amp; Penyesuaian Dana
 <div class="flex items-center gap-space-sm pt-space-xs">
 <button name="decision" value="approve" class="flex-1 inline-flex items-center justify-center gap-2 px-space-md py-2.5 rounded-lg bg-primary hover:bg-[#1f3d2b] active:scale-[0.99] text-on-primary font-label-lg text-label-lg shadow-sm transition-all" type="submit">
 <span class="material-symbols-outlined text-[18px]">check_circle</span>
-Setujui &amp; Proses Refund
+Setujui &amp; Catat Refund
 </button>
 <button name="decision" value="reject" class="inline-flex items-center justify-center gap-1.5 px-space-md py-2.5 rounded-lg bg-transparent hover:bg-error/10 text-error border border-error/40 font-label-lg text-label-lg transition-colors" type="submit">
 <span class="material-symbols-outlined text-[18px]">cancel</span>
@@ -171,11 +196,6 @@ Tolak
 <?php endif; ?>
 </div>
 </div>
-<!-- Notification Toast Simulation -->
-<div class="fixed bottom-6 right-6 hidden bg-inverse-surface text-inverse-on-surface px-space-md py-space-sm rounded-xl shadow-xl z-50 flex items-center gap-3 transition-opacity" id="toast-action">
-<span class="material-symbols-outlined text-primary-fixed" id="toast-icon">check_circle</span>
-<span class="font-label-md text-label-md" id="toast-msg">Tindakan berhasil disimpan.</span>
-</div>
 <!-- Section 2: Audit Trail / Historical Table -->
 <div class="flex flex-col bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden mb-space-lg">
 <!-- Header Tabel -->
@@ -185,15 +205,21 @@ Tolak
 <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Audit log resmi keputusan refund, penahanan deposit, dan pembatalan sewa CampRent Nusantara.</p>
 </div>
 <!-- Quick filters -->
-<div class="flex items-center gap-2">
+<div class="flex flex-wrap items-center gap-2">
+<form method="get" class="flex flex-wrap items-center gap-2">
 <div class="relative">
 <span class="material-symbols-outlined absolute left-3 top-2.5 text-[18px] text-on-surface-variant">search</span>
-<input class="pl-9 pr-3 py-1.5 bg-surface-container-lowest rounded-lg border border-outline-variant/40 font-label-sm text-label-sm text-on-surface focus:outline-none focus:border-primary w-48 lg:w-64" placeholder="Cari kode/penyewa..." type="text"/>
+<input class="pl-9 pr-3 py-1.5 bg-surface-container-lowest rounded-lg border border-outline-variant/40 w-48 lg:w-64" placeholder="Cari kode/penyewa..." type="search" name="q" value="<?= e($q) ?>">
 </div>
-<button class="inline-flex items-center gap-1 px-3 py-1.5 bg-surface-container-high rounded-lg font-label-sm text-label-sm text-on-surface hover:bg-surface-variant transition-colors" type="button">
-<span class="material-symbols-outlined text-[16px]">filter_list</span>
-<span>Semua Status</span>
-</button>
+<select name="status" class="px-3 py-1.5 bg-surface-container-high rounded-lg">
+<option value="">Semua Status</option>
+<option value="approved" <?= $status === 'approved' ? 'selected' : '' ?>>Disetujui</option>
+<option value="rejected" <?= $status === 'rejected' ? 'selected' : '' ?>>Ditolak</option>
+</select>
+<button type="submit" class="px-3 py-1.5 bg-primary text-on-primary rounded-lg">Cari</button>
+<a class="px-3 py-1.5 rounded-lg bg-surface-container-high" href="<?= e(url('staff/pembatalan.php')) ?>">Reset</a>
+</form>
+
 <button class="inline-flex items-center gap-1 px-3 py-1.5 bg-surface-container-high rounded-lg font-label-sm text-label-sm text-on-surface hover:bg-surface-variant transition-colors"
 type="button"
 onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pembatalan')) ?>'">
@@ -256,56 +282,18 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pembat
 </div>
 <!-- Table Pagination Footer -->
 <div class="px-space-lg py-space-sm bg-surface-container-low flex items-center justify-between border-t border-outline-variant/20 font-label-sm text-label-sm text-on-surface-variant">
-<span>Menampilkan 3 dari 48 keputusan pembatalan bulan ini</span>
+<span>Menampilkan <?= $total ? $offset + 1 : 0 ?>–<?= $offset + count($history) ?> dari <?= $total ?> keputusan pembatalan</span>
 <div class="flex items-center gap-1">
-<button class="w-8 h-8 rounded-md bg-surface-container flex items-center justify-center hover:bg-surface-variant text-on-surface transition-colors disabled:opacity-40" disabled="" type="button">
-<span class="material-symbols-outlined text-[18px]">chevron_left</span>
-</button>
-<span class="px-3 py-1 rounded-md bg-primary text-on-primary font-bold">1</span>
-<button class="w-8 h-8 rounded-md bg-surface-container flex items-center justify-center hover:bg-surface-variant text-on-surface transition-colors" type="button">
-<span class="material-symbols-outlined text-[18px]">chevron_right</span>
-</button>
+<?php if ($page > 1): ?>
+<a class="px-3 py-1 rounded-md bg-surface-container" href="<?= e($pageUrl($page - 1)) ?>">Sebelumnya</a>
+<?php endif; ?>
+<span class="px-3 py-1 rounded-md bg-primary text-on-primary font-bold"><?= $page ?> / <?= $pages ?></span>
+<?php if ($page < $pages): ?>
+<a class="px-3 py-1 rounded-md bg-surface-container" href="<?= e($pageUrl($page + 1)) ?>">Selanjutnya</a>
+<?php endif; ?>
 </div>
 </div>
 </div>
-<!-- Micro-interactions logic -->
-<script>
-    function togglePenalty(checkbox) {
-      const input = document.getElementById('cr-1114-refund-input');
-      if (checkbox.checked) {
-        input.value = '65.000';
-      } else {
-        input.value = '115.000';
-      }
-    }
 
-    function handleAction(bookingCode, type) {
-      const card = document.getElementById('card-' + bookingCode.toLowerCase());
-      const toast = document.getElementById('toast-action');
-      const toastMsg = document.getElementById('toast-msg');
-      const toastIcon = document.getElementById('toast-icon');
-
-      if (type === 'approve') {
-        toastMsg.textContent = 'Keputusan permohonan ' + bookingCode + ' BERHASIL DISETUJUI & dana masuk antrean transfer!';
-        toastIcon.textContent = 'check_circle';
-        toastIcon.className = 'material-symbols-outlined text-secondary-fixed';
-      } else {
-        toastMsg.textContent = 'Permohonan ' + bookingCode + ' DITOLAK. Notifikasi S&K dikirim ke penyewa.';
-        toastIcon.textContent = 'cancel';
-        toastIcon.className = 'material-symbols-outlined text-error-container';
-      }
-
-      // Animasi kartu keluar
-      if (card) {
-        card.classList.add('opacity-40', 'pointer-events-none', 'scale-[0.98]');
-      }
-
-      // Show toast
-      toast.classList.remove('hidden');
-      setTimeout(() => {
-        toast.classList.add('hidden');
-      }, 4000);
-    }
-  </script>
 </div></main>
 <?php require __DIR__ . '/../includes/layout_staff_bottom.php'; ?>

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 $pageTitle = "Pengembalian & Kerusakan";
 $bodyClass = "bg-surface font-body-md text-on-surface antialiased";
 $activeMenu = 'pengembalian';
@@ -30,7 +31,7 @@ if ($rented) {
     }
 }
 
-$selId = (int) ($_GET['booking'] ?? 0);
+$selId = is_string($_GET['booking'] ?? null) ? (int) $_GET['booking'] : 0;
 $sel = null;
 foreach ($rented as $r) {
     if ((int) $r['id'] === $selId) {
@@ -62,6 +63,18 @@ $claims = $pdo->query(
      ORDER BY dr.created_at DESC, dr.id DESC
      LIMIT 100"
 )->fetchAll();
+$due = count(array_filter($rented, fn($r) => $r['end_date'] === $today));
+$lateCount = count(array_filter($rented, fn($r) => $r['end_date'] < $today));
+$claimSummary = $pdo->query("SELECT COUNT(*) AS n, COALESCE(SUM(quantity),0) AS units, COALESCE(SUM(replacement_amount),0) AS amount FROM damage_reports WHERE compensation_status = 'pending'")->fetch(PDO::FETCH_ASSOC);
+$timeFilter = is_string($_GET['waktu'] ?? null) ? $_GET['waktu'] : '';
+if (!in_array($timeFilter, ['', 'today', 'late', 'future'], true)) $timeFilter = '';
+$visibleRented = array_filter($rented, fn($r) => match ($timeFilter) {
+    'today' => $r['end_date'] === $today,
+    'late' => $r['end_date'] < $today,
+    'future' => $r['end_date'] > $today,
+    default => true,
+});
+$history = $pdo->query("SELECT b.booking_code, b.renter_name, r.returned_at, r.return_status FROM returns r JOIN bookings b ON b.id = r.booking_id ORDER BY r.returned_at DESC, r.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full gap-space-xl">
@@ -81,11 +94,11 @@ require __DIR__ . '/../includes/layout_staff_top.php';
         </p>
 </div>
 <div class="flex items-center gap-space-sm shrink-0">
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-highest text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors" type="button">
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-highest text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors" type="button" onclick="document.getElementById('riwayat').scrollIntoView()">
 <span class="material-symbols-outlined text-[18px]">history</span>
 <span>Riwayat Arsip</span>
 </button>
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary-container transition-transform active:scale-95" type="button">
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary-container transition-transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed" type="button" disabled title="Pemindaian barcode belum tersedia">
 <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>
 <span>Pindai Barcode Unit</span>
 </button>
@@ -99,12 +112,12 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="space-y-2">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Menunggu Kembali Hari Ini</span>
 <div class="flex items-baseline gap-2">
-<span class="font-display text-display leading-none text-primary">8</span>
+<span class="font-display text-display leading-none text-primary"><?= $due ?></span>
 <span class="font-label-md text-label-md text-on-surface-variant">pesanan sewa</span>
 </div>
 <div class="inline-flex items-center gap-1.5 font-label-sm text-label-sm text-secondary">
 <span class="material-symbols-outlined text-[16px]">check_circle</span>
-<span>5 dalam proses cek fisik</span>
+<span><?= count($rented) ?> pesanan sedang disewa</span>
 </div>
 </div>
 <div class="w-12 h-12 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
@@ -116,7 +129,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="space-y-2">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Terlambat Kembali</span>
 <div class="flex items-baseline gap-2">
-<span class="font-display text-display leading-none text-error">2</span>
+<span class="font-display text-display leading-none text-error"><?= $lateCount ?></span>
 <span class="font-label-md text-label-md text-error">pesanan menunggak</span>
 </div>
 <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
@@ -133,12 +146,12 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="space-y-2">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Klaim Kerusakan Terbuka</span>
 <div class="flex items-baseline gap-2">
-<span class="font-display text-display leading-none text-tertiary">3</span>
+<span class="font-display text-display leading-none text-tertiary"><?= (int) $claimSummary['units'] ?></span>
 <span class="font-label-md text-label-md text-tertiary">unit dalam rekonsiliasi</span>
 </div>
 <div class="inline-flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
 <span class="material-symbols-outlined text-[16px] text-tertiary">handyman</span>
-<span>Total klaim aktif: Rp185.000</span>
+<span>Nilai klaim tercatat: <?= e(rupiah((float) $claimSummary['amount'])) ?></span>
 </div>
 </div>
 <div class="w-12 h-12 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
@@ -158,7 +171,13 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </div>
 <div class="inline-flex items-center gap-2 bg-surface-container px-3 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md">
 <span class="material-symbols-outlined text-[16px]">filter_list</span>
-<span>Filter Waktu: Hari Ini (20 Des 2025)</span>
+<span><form method="get" class="flex items-center gap-2">
+<select name="waktu" class="bg-surface-container rounded-lg p-2">
+<?php foreach ([''=>'Semua jadwal','today'=>'Jatuh tempo hari ini','late'=>'Terlambat','future'=>'Belum jatuh tempo'] as $key=>$label): ?>
+<option value="<?= e($key) ?>" <?= $timeFilter === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+<?php endforeach; ?>
+</select><button type="submit" class="font-bold">Filter</button>
+</form></span>
 </div>
 </div>
 <div class="overflow-x-auto rounded-xl bg-surface-container-lowest shadow-sm">
@@ -175,7 +194,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-surface-container font-body-sm text-body-sm text-on-surface">
-<?php foreach ($rented as $r):
+<?php foreach ($visibleRented as $r):
     $its = $rentedItems[$r['id']] ?? [];
     $late = (int) floor((strtotime($today) - strtotime($r['end_date'])) / 86400);
     $isSel = $sel && (int) $sel['id'] === (int) $r['id'];
@@ -223,8 +242,8 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 </td>
 </tr>
 <?php endforeach; ?>
-<?php if (!$rented): ?>
-<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada sewa yang sedang berjalan.</td></tr>
+<?php if (!$visibleRented): ?>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada sewa sesuai filter.</td></tr>
 <?php endif; ?>
 </tbody>
 </table>
@@ -335,6 +354,19 @@ Keterangan Akhir Pemeriksaan (Log Operasional)
 <span class="material-symbols-outlined text-[18px] text-secondary">security_update_good</span>
 <span>Unit rusak/hilang otomatis keluar dari stok layak sewa, dan booking ditutup (selesai).</span>
 </div>
+<div class="flex items-start gap-3 p-4 mb-4 rounded-xl border border-outline-variant bg-surface-container-low">
+    <input
+        type="checkbox"
+        name="refund_confirmed"
+        id="refund_confirmed"
+        value="1"
+        class="w-5 h-5 mt-1 accent-green-700 cursor-pointer"
+    >
+    <label for="refund_confirmed" class="text-sm cursor-pointer">
+        Saya mengonfirmasi bahwa sisa deposit telah
+        dikembalikan kepada penyewa.
+    </label>
+</div>
 <button class="px-6 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary-container transition-transform active:scale-95 flex items-center gap-2" type="submit" onclick="return confirm('Selesaikan pengembalian dan tutup transaksi ini?')">
 <span class="material-symbols-outlined text-[18px]">verified</span>
 <span>Selesaikan Pengembalian &amp; Tutup Transaksi</span>
@@ -377,7 +409,7 @@ Keterangan Akhir Pemeriksaan (Log Operasional)
 type="button"
 onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pengembalian')) ?>'">
 <span class="material-symbols-outlined text-[16px]">file_download</span>
-<span>Ekspor CSV</span>
+<span>Ekspor Pengembalian CSV</span>
 </button>
 </div>
 </div>
@@ -429,5 +461,13 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pengem
 </table>
 </div>
 </section>
+<section id="riwayat" class="rounded-xl bg-surface-container-lowest p-space-lg shadow-sm">
+<h2 class="font-headline-sm text-headline-sm mb-4">Riwayat Pengembalian (20 terbaru)</h2>
+<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr><th>Kode Booking</th><th>Penyewa</th><th>Waktu Kembali</th><th>Status</th></tr></thead><tbody>
+<?php foreach ($history as $h): ?>
+<tr class="border-b border-surface-container"><td class="py-3"><?= e($h['booking_code']) ?></td><td><?= e($h['renter_name']) ?></td><td><?= e((string) $h['returned_at']) ?></td><td><?= e($h['return_status']) ?></td></tr>
+<?php endforeach; ?>
+<?php if (!$history): ?><tr><td colspan="4" class="py-4">Belum ada riwayat pengembalian.</td></tr><?php endif; ?>
+</tbody></table></div></section>
 </div></main>
 <?php require __DIR__ . '/../includes/layout_staff_bottom.php'; ?>

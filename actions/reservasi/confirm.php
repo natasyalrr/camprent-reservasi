@@ -4,14 +4,8 @@
  * Field POST: csrf, id, decision (confirm|reject), note (wajib untuk reject).
  * Konfirmasi mengecek ulang stok (pending/confirmed/rented yang beririsan menahan stok, booking ini dikecualikan).
  */
-require_once __DIR__ . '/../../includes/bootstrap.php';
-require_once __DIR__ . '/../../includes/db.php';
-require_once __DIR__ . '/../../includes/staff_helpers.php';
-require_role(['staff', 'admin']);
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
-    http_response_code(400);
-    exit('Permintaan tidak valid.');
-}
+require_once __DIR__ . '/../../includes/staff_remaining.php';
+remaining_post(['staff', 'admin']);
 
 $pdo  = db();
 $user = current_user();
@@ -21,14 +15,10 @@ class ReservasiError extends RuntimeException
 {
 }
 
-$id       = (int) ($_POST['id'] ?? 0);
-$decision = (string) ($_POST['decision'] ?? '');
-$note     = trim((string) ($_POST['note'] ?? ''));
-
 try {
-    if ($id <= 0) {
-        throw new ReservasiError('ID booking tidak valid.');
-    }
+    $id = remaining_id();
+    $decision = remaining_input('decision');
+    $note = remaining_input('note');
     if (!in_array($decision, ['confirm', 'reject'], true)) {
         throw new ReservasiError('Keputusan harus confirm atau reject.');
     }
@@ -39,7 +29,23 @@ try {
         throw new ReservasiError('Alasan penolakan wajib diisi.');
     }
 
+    // Baca data terbaru setelah memperoleh lock, bukan snapshot lama.
+    $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     $pdo->beginTransaction();
+
+    // Urutan lock sama dengan actions/booking/create.php: basecamp dahulu.
+    $lookup = $pdo->prepare('SELECT basecamp_id FROM bookings WHERE id = ?');
+    $lookup->execute([$id]);
+    $basecamp = $lookup->fetchColumn();
+    if ($basecamp === false) {
+        throw new ReservasiError('Booking tidak ditemukan.');
+    }
+    $lock = $pdo->prepare('SELECT id, is_active FROM basecamps WHERE id = ? FOR UPDATE');
+    $lock->execute([$basecamp]);
+    $branch = $lock->fetch();
+    if (!$branch) {
+        throw new ReservasiError('Basecamp tidak ditemukan.');
+    }
 
     $stmt = $pdo->prepare('SELECT * FROM bookings WHERE id = ? FOR UPDATE');
     $stmt->execute([$id]);
@@ -52,21 +58,57 @@ try {
     }
 
     if ($decision === 'confirm') {
-        // Kunci stok basecamp agar dua konfirmasi bersamaan tidak sama-sama lolos.
-        $pdo->prepare('SELECT equipment_id FROM equipment_stocks WHERE basecamp_id = ? FOR UPDATE')->execute([$booking['basecamp_id']]);
-        $shortages = booking_shortages($pdo, $booking);
-        if ($shortages) {
-            $parts = [];
-            foreach ($shortages as $s) {
-                $parts[] = $s['name'] . ' (butuh ' . $s['needed'] . ', tersedia ' . $s['available'] . ')';
+        if ($booking['basecamp_id'] !== $basecamp || !(int) $branch['is_active']) {
+            throw new ReservasiError('Basecamp berubah atau tidak aktif.');
+        }
+        $demand = booking_demand($pdo, $id);
+        if (!$demand || min($demand) <= 0) {
+            throw new ReservasiError('Kebutuhan alat booking tidak valid.');
+        }
+        ksort($demand);
+        $start = new DateTimeImmutable($booking['start_date']);
+        $end = new DateTimeImmutable($booking['end_date']);
+        if ($end < $start) {
+            throw new ReservasiError('Rentang tanggal booking tidak valid.');
+        }
+        $stock = $pdo->prepare('SELECT es.total_units, es.unavailable_units, e.name, e.is_active
+            FROM equipment_stocks es JOIN equipment e ON e.id = es.equipment_id
+            WHERE es.equipment_id = ? AND es.basecamp_id = ? FOR UPDATE');
+        $overlap = "b.basecamp_id = ? AND b.id <> ?
+            AND b.booking_status IN ('pending','confirmed','rented')
+            AND b.start_date <= ? AND b.end_date >= ?";
+        $direct = $pdo->prepare("SELECT COALESCE(SUM(bi.quantity),0)
+            FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+            WHERE bi.equipment_id = ? AND $overlap");
+        $package = $pdo->prepare("SELECT COALESCE(SUM(bi.quantity * pi.quantity),0)
+            FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+            JOIN package_items pi ON pi.package_id = bi.package_id
+            WHERE pi.equipment_id = ? AND $overlap");
+        foreach ($demand as $equipmentId => $needed) {
+            $stock->execute([$equipmentId, $basecamp]);
+            $row = $stock->fetch();
+            $stock->closeCursor();
+            if (!$row || !(int) $row['is_active']) {
+                throw new ReservasiError('Alat tidak tersedia: ' . $equipmentId);
             }
-            throw new ReservasiError('Stok tidak cukup untuk mengonfirmasi booking ini: ' . implode('; ', $parts) . '.');
+            $usable = (int) $row['total_units'] - (int) $row['unavailable_units'];
+            for ($day = $start; $day <= $end; $day = $day->modify('+1 day')) {
+                $date = $day->format('Y-m-d');
+                $args = [$equipmentId, $basecamp, $id, $date, $date];
+                $direct->execute($args);
+                $package->execute($args);
+                $available = $usable - (int) $direct->fetchColumn() - (int) $package->fetchColumn();
+                if ($available < $needed) {
+                    throw new ReservasiError($row['name'] . ' pada ' . $date
+                        . ': butuh ' . $needed . ', tersedia ' . max(0, $available) . '.');
+                }
+            }
         }
     }
 
     $newStatus = $decision === 'confirm' ? 'confirmed' : 'rejected';
     $label     = $decision === 'confirm' ? 'Dikonfirmasi' : 'Ditolak';
-    $who       = $user['nama'] ?? 'staff';
+    $who       = $user['full_name'] ?? $user['nama'] ?? 'staff';
     $entry     = '[' . date('Y-m-d H:i') . " $label oleh $who]" . ($note !== '' ? " $note" : '');
     $notes     = trim(((string) $booking['notes']) . "\n" . $entry);
 
@@ -83,12 +125,12 @@ try {
 
     staff_flash($decision === 'confirm' ? 'Booking dikonfirmasi.' : 'Booking ditolak.');
 
-} catch (ReservasiError $e) {
+} catch (ReservasiError | DomainException $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
     staff_flash($e->getMessage(), 'error');
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }

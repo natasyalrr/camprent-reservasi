@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 $pageTitle = "Dashboard Staff";
 $bodyClass = "bg-surface font-body-md text-body-md text-on-surface antialiased";
 $activeMenu = 'dashboard';
@@ -22,7 +23,8 @@ $kpiPendingValue = (float) $row['s'];
 $row = $pdo->query(
     "SELECT COUNT(*) n, COALESCE(SUM(total_amount), 0) s FROM bookings
      WHERE payment_status = 'paid' AND booking_status IN ('confirmed','rented','completed')
-       AND created_at >= CURDATE() - INTERVAL 30 DAY"
+       AND created_at >= CURDATE() - INTERVAL 29 DAY
+       AND created_at < CURDATE() + INTERVAL 1 DAY"
 )->fetch();
 $kpiRevenue = (float) $row['s'];
 $kpiAvg = (int) $row['n'] > 0 ? $kpiRevenue / (int) $row['n'] : 0;
@@ -91,13 +93,80 @@ $alerts = $pdo->query(
      LIMIT 5"
 )->fetchAll();
 
-// Transaksi terbaru
-$recent = $pdo->query(
-    "SELECT b.id, b.booking_code, b.renter_name, b.renter_phone, b.destination_mountain, b.start_date, b.end_date,
-            b.total_days, b.total_amount, b.booking_status, b.payment_status, b.created_at, bc.city AS basecamp
-     FROM bookings b JOIN basecamps bc ON bc.id = b.basecamp_id
-     ORDER BY b.created_at DESC, b.id DESC LIMIT 8"
-)->fetchAll();
+
+// Filter transaksi terbaru.
+$search = is_string($_GET['q'] ?? null)
+    ? trim($_GET['q']) : '';
+
+$filterStatus = is_string($_GET['status'] ?? null)
+    ? $_GET['status'] : '';
+
+$filterBasecamp = is_string($_GET['basecamp'] ?? null)
+    ? $_GET['basecamp'] : '';
+
+$basecamps = $pdo->query(
+    "SELECT id, city FROM basecamps ORDER BY city"
+)->fetchAll(PDO::FETCH_ASSOC);
+
+$totalBookings = (int) $pdo->query(
+    "SELECT COUNT(*) FROM bookings"
+)->fetchColumn();
+
+$sql = "
+    SELECT
+        b.id,
+        b.booking_code,
+        b.renter_name,
+        b.renter_phone,
+        b.destination_mountain,
+        b.start_date,
+        b.end_date,
+        b.total_days,
+        b.total_amount,
+        b.booking_status,
+        b.payment_status,
+        b.created_at,
+        bc.city AS basecamp
+    FROM bookings b
+    JOIN basecamps bc ON bc.id = b.basecamp_id
+    WHERE 1=1
+";
+
+$params = [];
+
+if ($search !== '') {
+
+    $sql .= " AND (
+        b.booking_code LIKE ?
+        OR b.renter_name LIKE ?
+    )";
+
+    $keyword = '%' . $search . '%';
+
+    $params[] = $keyword;
+    $params[] = $keyword;
+}
+
+if ($filterStatus !== '') {
+
+    $sql .= " AND b.booking_status = ?";
+    $params[] = $filterStatus;
+
+}
+
+if ($filterBasecamp !== '') {
+
+    $sql .= " AND b.basecamp_id = ?";
+    $params[] = $filterBasecamp;
+
+}
+
+$sql .= " ORDER BY b.created_at DESC, b.id DESC LIMIT 8";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+
+$recent = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $allIds = array_unique(array_merge(array_column($queue, 'id'), array_column($recent, 'id')));
 $items = [];
 if ($allIds) {
@@ -146,9 +215,14 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <span class="material-symbols-outlined text-[19px] text-secondary">file_download</span>
 <span>Ekspor Laporan Harian (.CSV)</span>
 </button>
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-label-lg font-bold transition-all shadow-md active:scale-95">
-<span class="material-symbols-outlined text-[20px]">add_circle</span>
-<span>+ Buat Reservasi Manual (Walk-in)</span>
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-label-lg font-bold transition-all shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+    type="button"
+    disabled
+    title="Fitur reservasi manual belum tersedia">
+
+    <span class="material-symbols-outlined text-[20px]">add_circle</span>
+    <span>+ Buat Reservasi Manual (Walk-in)</span>
+
 </button>
 </div>
 </div>
@@ -189,7 +263,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">warning</span>
-<span>Perlu Tindakan H-1</span>
+<span>Menunggu Keputusan</span>
 </div>
 <div class="flex items-center justify-between text-label-sm font-label-sm mt-0.5">
 <span class="text-on-surface-variant">Menunggu keputusan staff</span>
@@ -225,7 +299,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="absolute -right-4 -bottom-4 w-24 h-24 rounded-full bg-secondary-fixed/40 pointer-events-none group-hover:scale-110 transition-transform"></div>
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface-variant font-medium">Pendapatan Bulan Ini</span>
+<span class="font-label-md text-label-md text-on-surface-variant font-medium">Nilai Booking Lunas 30 Hari Terakhir</span>
 <span class="font-headline-md text-headline-md text-primary font-bold mt-1"><?= e(rupiah($kpiRevenue)) ?></span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0">
@@ -253,23 +327,22 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Jumlah sewa aktif per hari, <?= e($chartRange) ?></p>
 </div>
-<!-- Filter Category Pills -->
-<div class="inline-flex p-1 rounded-xl bg-surface-container-low gap-1 overflow-x-auto max-w-full">
-<button class="px-3 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-label-sm font-bold shadow-xs whitespace-nowrap">Semua Gear</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Tenda &amp; Shelter</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Carrier &amp; Trekking</button>
-<button class="px-3 py-1 rounded-lg text-on-surface-variant hover:text-on-surface text-label-sm font-medium transition-colors whitespace-nowrap">Cooking Set</button>
+<!-- Chart Period Indicator -->
+<div class="inline-flex p-1 rounded-xl bg-surface-container-low gap-1">
+    <span class="px-3 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-label-sm font-bold shadow-xs">
+        Semua Gear - 14 Hari
+    </span>
 </div>
 </div>
 <!-- Chart Legend -->
 <div class="flex items-center gap-6 pt-1 text-label-sm font-label-sm">
 <div class="flex items-center gap-2">
 <span class="w-3 h-3 rounded bg-primary"></span>
-<span class="text-on-surface font-semibold">Selesai / Aktif di Lapangan</span>
+<span class="text-on-surface font-semibold">Terkonfirmasi / Disewa / Selesai</span>
 </div>
 <div class="flex items-center gap-2">
 <span class="w-3 h-3 rounded bg-secondary-fixed-dim"></span>
-<span class="text-on-surface font-semibold">Booking Baru Terkonfirmasi</span>
+<span class="text-on-surface font-semibold">Menunggu Konfirmasi</span>
 </div>
 <div class="ml-auto hidden sm:flex items-center gap-1.5 text-on-surface-variant">
 <span class="w-2 h-2 rounded-full bg-tertiary-fixed-dim"></span>
@@ -302,7 +375,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 </div>
 <!-- 14 Dynamic Day Bars -->
-<div class="relative z-10 grid grid-cols-14 gap-1.5 sm:gap-2 h-48 pl-9 pr-1 items-end">
+<div class="relative z-10 grid gap-1.5 sm:gap-2 h-48 pl-9 pr-1 items-end" style="grid-template-columns: repeat(14, minmax(0, 1fr));">
 <?php foreach ($chart as $i => $c):
     $h = (int) round($c['n'] / $scaleMax * 100);
     $aPct = $c['n'] > 0 ? (int) round($c['a'] / $c['n'] * 100) : 0;
@@ -338,14 +411,14 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 <!-- Right Column: Queue & Inventory Alerts (4 of 12 cols = ~34%) -->
 <div class="lg:col-span-4 flex flex-col gap-5">
-<!-- Card 1: Antrean Siap Ambil Hari Ini -->
+<!-- Card 1: Antrean Antrean Siap Ambil -->
 <div class="bg-surface-container-lowest rounded-xl p-5 shadow-sm flex flex-col gap-4">
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-primary text-[20px]">door_front</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Siap Ambil Hari Ini</h3>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Antrean Siap Ambil</h3>
 </div>
-<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold"><?= count($queue) ?> Antrean</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold"><?= count($queue) ?> Ditampilkan</span>
 </div>
 <!-- Pickup queue list items -->
 <div class="flex flex-col gap-3">
@@ -384,7 +457,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <?php if ($service): ?>
 <span class="font-label-sm text-label-sm text-on-surface-variant"><?= (int) $a['u'] ?> unit tidak layak sewa (rusak/hilang)</span>
 <?php else: ?>
-<span class="font-label-sm text-label-sm text-error font-medium">Sisa <?= $left ?> unit tersedia</span>
+<span class="font-label-sm text-label-sm text-error font-medium">Sisa <?= $left ?> unit layak pakai</span>
 <?php endif; ?>
 </div>
 <?php if ($service): ?>
@@ -410,31 +483,108 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Daftar reservasi terkini yang membutuhkan pemrosesan serah terima dan verifikasi staf.</p>
 </div>
+
 <!-- Filter and Search Toolbar -->
+
 <div class="flex flex-wrap items-center gap-3">
-<div class="relative flex items-center min-w-[260px]">
-<span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px]">search</span>
-<input class="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-label-md focus:outline-none focus:ring-2 focus:ring-primary" placeholder="Cari kode booking, nama..." type="text"/>
-</div>
-<div class="flex items-center gap-2">
-<select class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
-<option>Status: Semua</option>
-<option>Menunggu Konfirmasi</option>
-<option>Siap Ambil</option>
-<option>Sedang Disewa</option>
-<option>Selesai</option>
-</select>
-<select class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
-<option>Pos: Semua Basecamp</option>
-<option>Basecamp Bandung</option>
-<option>Basecamp Wonosobo</option>
-<option>Basecamp Malang</option>
-</select>
-</div>
-<a class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-label-lg font-bold transition-colors" href="#">
-<span>Semua (48)</span>
-<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
-</a>
+
+    <form method="get"
+        class="flex flex-wrap items-center gap-3">
+
+        <!-- Pencarian -->
+
+        <div class="relative flex items-center min-w-[260px]">
+
+            <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px]">
+                search
+            </span>
+
+            <input
+                class="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-label-md focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder="Cari kode booking, nama..."
+                type="search"
+                name="q"
+                value="<?= e($search) ?>">
+
+        </div>
+
+        <!-- Filter Status -->
+
+        <select
+            name="status"
+            class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
+
+            <option value="">Status: Semua</option>
+
+            <?php foreach ($statusUi as $key => $info): ?>
+
+                <option value="<?= e($key) ?>"
+                    <?= $filterStatus === $key ? 'selected' : '' ?>>
+
+                    <?= e($info[0]) ?>
+
+                </option>
+
+            <?php endforeach; ?>
+
+        </select>
+
+        <!-- Filter Basecamp -->
+
+        <select
+            name="basecamp"
+            class="px-3 py-2 rounded-xl bg-surface-container-low text-on-surface text-label-md font-medium focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer">
+
+            <option value="">Semua Basecamp</option>
+
+            <?php foreach ($basecamps as $bc): ?>
+
+                <option value="<?= e((string) $bc['id']) ?>"
+                    <?= $filterBasecamp === (string) $bc['id']
+                        ? 'selected' : '' ?>>
+
+                    Basecamp <?= e($bc['city']) ?>
+
+                </option>
+
+            <?php endforeach; ?>
+
+        </select>
+
+        <button
+            type="submit"
+            class="px-4 py-2 rounded-xl bg-primary text-on-primary font-semibold">
+
+            Cari
+
+        </button>
+
+        <a
+            href="<?= e(url('staff/dashboard.php')) ?>"
+            class="px-4 py-2 rounded-xl bg-surface-container text-on-surface">
+
+            Reset
+
+        </a>
+
+    </form>
+
+    <!-- Semua Reservasi -->
+
+    <a
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-label-lg font-bold transition-colors"
+        href="<?= e(url('staff/reservasi.php')) ?>">
+
+        <span>
+            Semua (<?= $totalBookings ?>)
+        </span>
+
+        <span class="material-symbols-outlined text-[18px]">
+            arrow_forward
+        </span>
+
+    </a>
+
 </div>
 </div>
 <!-- Modern Responsive Table -->
@@ -517,7 +667,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </tr>
 <?php endforeach; ?>
 <?php if (!$recent): ?>
-<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Belum ada transaksi.</td></tr>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada transaksi yang ditemukan.</td></tr>
 <?php endif; ?>
 </tbody>
 </table>
@@ -543,15 +693,12 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 </div>
 <script>
-  // Simple micro-interaction for refresh button spin
-  document.getElementById('btn-refresh')?.addEventListener('click', function() {
-    const icon = document.getElementById('refresh-icon');
-    if (icon) {
-      icon.classList.add('rotate-180');
-      setTimeout(() => {
-        icon.classList.remove('rotate-180');
-      }, 500);
-    }
-  });
-</script></main>
+document.getElementById('btn-refresh')
+    ?.addEventListener('click', function () {
+        window.location.reload();
+    });
+</script>
+
+</main>
+
 <?php require __DIR__ . '/../includes/layout_staff_bottom.php'; ?>

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 $pageTitle = "Alat & Kategori";
 $bodyClass = "bg-surface font-body-md text-on-surface antialiased";
 $activeMenu = 'alat-kategori';
@@ -29,17 +30,73 @@ $checks = [];
 foreach ($pdo->query('SELECT equipment_id, item_text FROM equipment_checklists ORDER BY equipment_id, sort_order, id')->fetchAll() as $c) {
     $checks[$c['equipment_id']][] = $c['item_text'];
 }
+// Statistik global dan filter inventaris.
+$totalEquipment = count($equipment);
+$totalUnits = 0;
+$unavailableUnits = 0;
+foreach ($stocks as $byBasecamp) {
+    $totalUnits += array_sum(array_column($byBasecamp, 'total'));
+    $unavailableUnits += array_sum(array_column($byBasecamp, 'unavailable'));
+}
+$usablePercent = $totalUnits > 0 ? round(max(0, $totalUnits - $unavailableUnits) / $totalUnits * 100, 1) : 0;
+$rentedUnits = (int) $pdo->query("SELECT COALESCE(SUM(q), 0) FROM (
+    SELECT bi.quantity AS q FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+    WHERE b.booking_status = 'rented' AND bi.equipment_id IS NOT NULL
+    UNION ALL
+    SELECT bi.quantity * pi.quantity FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+    JOIN package_items pi ON pi.package_id = bi.package_id WHERE b.booking_status = 'rented'
+) x")->fetchColumn();
+$rentedBookings = (int) $pdo->query("SELECT COUNT(*) FROM bookings WHERE booking_status = 'rented'")->fetchColumn();
+$pendingClaims = (int) $pdo->query("SELECT COUNT(*) FROM damage_reports WHERE compensation_status = 'pending'")->fetchColumn();
+$get = static fn($key) => is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+$q = $get('q');
+$category = $get('category');
+$condition = $get('condition');
+$equipment = array_values(array_filter($equipment, static function ($a) use ($q, $category, $condition, $stocks) {
+    $st = $stocks[$a['id']] ?? [];
+    $total = array_sum(array_column($st, 'total'));
+    $bad = array_sum(array_column($st, 'unavailable'));
+    if ($q !== '' && mb_stripos($a['name'].' '.$a['sku'].' '.$a['category_name'], $q) === false) return false;
+    if ($category !== '' && (string) $a['category_id'] !== $category) return false;
+    if ($condition === 'prima' && ($total === 0 || $bad > 0)) return false;
+    if ($condition === 'unavailable' && $bad === 0) return false;
+    if ($condition === 'empty' && $total !== 0) return false;
+    return true;
+}));
+$filteredCount = count($equipment);
+$perPage = 10;
+$totalPages = max(1, (int) ceil($filteredCount / $perPage));
+$page = min($totalPages, max(1, (int) $get('page')));
+$offset = ($page - 1) * $perPage;
+$equipment = array_slice($equipment, $offset, $perPage);
+$pageUrl = static fn($p) => url('staff/alat.php?' . http_build_query(['q'=>$q,'category'=>$category,'condition'=>$condition,'page'=>$p]));
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
-<main class="w-full pt-16 bg-surface"><div class="max-w-[1440px] mx-auto px-margin-desktop py-space-lg"><div class="flex flex-col w-full">
-  <?= staff_flash_render() ?>
+
+<style>
+    #form-alat input[type="number"]::-webkit-inner-spin-button,
+    #form-alat input[type="number"]::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+
+    #form-alat input[type="number"] {
+        appearance: textfield;
+        -moz-appearance: textfield;
+    }
+</style>
+
+<main class="w-full pt-16 bg-surface">
+<div class="max-w-[1440px] mx-auto px-margin-desktop py-space-lg">
+<div class="flex flex-col w-full">
+    <?= staff_flash_render() ?>
 <!-- Top Page Header & Context Action Bar -->
 <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md mb-space-lg">
 <div>
 <div class="flex items-center gap-2 mb-1">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">Katalog Logistik Gudang</span>
 <span class="w-1.5 h-1.5 rounded-full bg-outline-variant"></span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">Update: 10 Menit Lalu</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Data inventaris terkini</span>
 </div>
 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight leading-tight">
         Manajemen Inventaris Alat &amp; Kategori
@@ -69,44 +126,36 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-sm transition-all" id="tab-btn-alat" onclick="switchMainTab('alat')" type="button">
 <span class="material-symbols-outlined text-[18px]">inventory</span>
 <span>Tab Alat</span>
-<span class="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label-sm text-label-sm ml-1">42 Item Terdaftar</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label-sm text-label-sm ml-1"><?= $totalEquipment ?> Item Terdaftar</span>
 </button>
 <button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-on-surface-variant hover:text-on-surface font-label-lg text-label-lg transition-colors" id="tab-btn-kategori" onclick="switchMainTab('kategori')" type="button">
 <span class="material-symbols-outlined text-[18px]">category</span>
 <span>Tab Kategori</span>
-<span class="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-label-sm text-label-sm ml-1">10 Kategori</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-label-sm text-label-sm ml-1"><?= count($categories) ?> Kategori</span>
 </button>
 </div>
 <!-- Filters & Search for Tab Alat -->
-<div class="flex flex-wrap items-center gap-3" id="filter-controls-alat">
+<form method="get" class="flex flex-wrap items-center gap-3" id="filter-controls-alat">
 <!-- Search Input -->
 <div class="relative min-w-[260px]">
 <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">search</span>
-<input class="w-full pl-9 pr-3 py-2 text-on-surface placeholder:text-outline bg-surface-container-lowest rounded-xl font-body-sm text-body-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="Cari nama alat, SKU, atau kategori..." type="text"/>
+<input class="w-full pl-9 pr-3 py-2 text-on-surface placeholder:text-outline bg-surface-container-lowest rounded-xl font-body-sm text-body-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="Cari nama alat, SKU, atau kategori..." type="search" name="q" value="<?= e($q) ?>"/>
 </div>
-<!-- Kategori Filter -->
-<div class="relative">
-<select class="appearance-none bg-surface-container-lowest text-on-surface pl-3 pr-8 py-2 rounded-xl font-label-lg text-label-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer">
-<option value="all">Semua Kategori</option>
-<option value="tenda">Tenda &amp; Shelter</option>
-<option value="tas">Tas &amp; Hydropack</option>
-<option value="masak">Masak &amp; Makan</option>
-<option value="penerangan">Penerangan</option>
-<option value="tidur">Alas &amp; Tidur</option>
+<select name="category" class="px-3 py-2 rounded-xl bg-surface-container-lowest">
+<option value="">Semua Kategori</option>
+<?php foreach ($categories as $c): ?>
+<option value="<?= e((string) $c['id']) ?>" <?= $category === (string) $c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
+<?php endforeach; ?>
 </select>
-<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-outline text-[18px] pointer-events-none">expand_more</span>
-</div>
-<!-- Status Filter -->
-<div class="relative">
-<select class="appearance-none bg-surface-container-lowest text-on-surface pl-3 pr-8 py-2 rounded-xl font-label-lg text-label-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer">
-<option value="all">Kondisi: Semua</option>
-<option value="prima">Kondisi Prima</option>
-<option value="rusak">Perlu Servis / Rusak</option>
-<option value="hilang">Unit Hilang</option>
+<select name="condition" class="px-3 py-2 rounded-xl bg-surface-container-lowest">
+<option value="">Kondisi: Semua</option>
+<option value="prima" <?= $condition === 'prima' ? 'selected' : '' ?>>Semua Unit Layak</option>
+<option value="unavailable" <?= $condition === 'unavailable' ? 'selected' : '' ?>>Ada Unit Tidak Layak</option>
+<option value="empty" <?= $condition === 'empty' ? 'selected' : '' ?>>Tanpa Stok</option>
 </select>
-<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-outline text-[18px] pointer-events-none">tune</span>
-</div>
-</div>
+<button type="submit" class="px-3 py-2 rounded-xl bg-primary text-on-primary">Cari</button>
+<a href="<?= e(url('staff/alat.php')) ?>" class="px-3 py-2 rounded-xl bg-surface-container">Reset</a>
+</form>
 </div>
 <!-- VIEW CONTAINER: TAB ALAT -->
 <div class="flex flex-col gap-space-lg" id="view-tab-alat">
@@ -117,12 +166,12 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">Total Stok Gudang</span>
 <div class="flex items-baseline gap-2 mt-1">
-<span class="font-display text-headline-lg font-bold text-on-surface">184</span>
+<span class="font-display text-headline-lg font-bold text-on-surface"><?= $totalUnits ?></span>
 <span class="font-label-sm text-label-sm text-primary font-bold">Unit</span>
 </div>
 <span class="font-body-sm text-body-sm text-primary flex items-center gap-1 mt-1">
 <span class="material-symbols-outlined text-[16px]">check_circle</span>
-            92% Siap Digunakan / Layak
+            <?= e((string) $usablePercent) ?>% Layak Pakai
           </span>
 </div>
 <div class="w-10 h-10 rounded-xl bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed">
@@ -134,12 +183,12 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">Disewa di Lapangan</span>
 <div class="flex items-baseline gap-2 mt-1">
-<span class="font-display text-headline-lg font-bold text-on-surface">38</span>
+<span class="font-display text-headline-lg font-bold text-on-surface"><?= $rentedUnits ?></span>
 <span class="font-label-sm text-label-sm text-tertiary font-bold">Unit</span>
 </div>
 <span class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1 mt-1">
 <span class="material-symbols-outlined text-[16px] text-tertiary">hiking</span>
-            14 Tim Ekspedisi Aktif
+            <?= $rentedBookings ?> Booking Berstatus Disewa
           </span>
 </div>
 <div class="w-10 h-10 rounded-xl bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed">
@@ -149,14 +198,14 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <!-- Stat 3: Rusak / Butuh Servis -->
 <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-start justify-between">
 <div class="flex flex-col">
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-error font-bold">Rusak / Servis</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-error font-bold">Unit Tidak Layak</span>
 <div class="flex items-baseline gap-2 mt-1">
-<span class="font-display text-headline-lg font-bold text-error">6</span>
+<span class="font-display text-headline-lg font-bold text-error"><?= $unavailableUnits ?></span>
 <span class="font-label-sm text-label-sm text-error font-bold">Unit</span>
 </div>
 <span class="font-body-sm text-body-sm text-error flex items-center gap-1 mt-1">
 <span class="material-symbols-outlined text-[16px]">build</span>
-            Antrean reparasi workshop
+            Stok rusak atau hilang
           </span>
 </div>
 <div class="w-10 h-10 rounded-xl bg-error-container flex items-center justify-center text-on-error-container">
@@ -166,14 +215,14 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <!-- Stat 4: Hilang Belum Diganti -->
 <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-start justify-between">
 <div class="flex flex-col">
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-error font-bold">Hilang Belum Diganti</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-error font-bold">Klaim Menunggu Penyelesaian</span>
 <div class="flex items-baseline gap-2 mt-1">
-<span class="font-display text-headline-lg font-bold text-error">2</span>
-<span class="font-label-sm text-label-sm text-error font-bold">Unit</span>
+<span class="font-display text-headline-lg font-bold text-error"><?= $pendingClaims ?></span>
+<span class="font-label-sm text-label-sm text-error font-bold">Klaim</span>
 </div>
 <span class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1 mt-1">
 <span class="material-symbols-outlined text-[16px] text-error">receipt_long</span>
-            Klaim ganti rugi peminjam
+            Laporan dengan status pending
           </span>
 </div>
 <div class="w-10 h-10 rounded-xl bg-error-container flex items-center justify-center text-on-error-container">
@@ -187,13 +236,13 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-[18px] text-primary">view_list</span>
 <span class="font-label-lg text-label-lg text-on-surface font-bold">Daftar Inventaris Unit Lapangan</span>
-<span class="px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant font-label-sm text-label-sm">Menampilkan 5 dari 42 data</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant font-label-sm text-label-sm">Menampilkan <?= count($equipment) ?> dari <?= $filteredCount ?> data</span>
 </div>
 <div class="flex items-center gap-2">
-<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Urutkan" type="button">
+<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Urutan nama A–Z" type="button" disabled>
 <span class="material-symbols-outlined text-[18px]">sort</span>
 </button>
-<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Pengaturan Kolom" type="button">
+<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Pengaturan kolom belum tersedia" type="button" disabled>
 <span class="material-symbols-outlined text-[18px]">view_column</span>
 </button>
 </div>
@@ -227,8 +276,33 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <tr class="hover:bg-surface-container-low/60 transition-colors">
 <td class="py-3.5 px-space-md">
 <div class="flex items-center gap-3">
-<div class="w-14 h-14 rounded-lg overflow-hidden bg-surface-container flex-shrink-0">
-<img class="w-full h-full object-cover" alt="<?= e($a['name']) ?>" src="<?= e($img) ?>"/>
+<div class="w-14 h-14 rounded-lg overflow-hidden bg-surface-container flex-shrink-0 flex items-center justify-center relative">
+
+    <?php if ($img !== ''): ?>
+
+        <img
+            class="w-full h-full object-cover"
+            alt="<?= e($a['name']) ?>"
+            src="<?= e($img) ?>"
+            onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');"
+        />
+
+        <span
+            class="material-symbols-outlined text-outline text-[26px] hidden"
+            title="File foto tidak ditemukan">
+            image_not_supported
+        </span>
+
+    <?php else: ?>
+
+        <span
+            class="material-symbols-outlined text-outline text-[26px]"
+            title="Belum ada foto alat">
+            image
+        </span>
+
+    <?php endif; ?>
+
 </div>
 <div class="flex flex-col min-w-0">
 <span class="font-label-lg text-label-lg font-bold text-on-surface truncate"><?= e($a['name']) ?></span>
@@ -256,7 +330,9 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 </div>
 </td>
 <td class="py-3.5 px-space-md">
-<?php if ($bad > 0): ?>
+<?php if ($total === 0): ?>
+<span>Tanpa stok</span>
+<?php elseif ($bad > 0): ?>
 <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">
 <span class="material-symbols-outlined text-[14px]">error</span> <?= (int) $bad ?> Unit tidak layak
 </span>
@@ -293,26 +369,18 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 </tr>
 <?php endforeach; ?>
 <?php if (!$equipment): ?>
-<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Belum ada alat.</td></tr>
+<tr><td colspan="7" class="py-8 text-center text-on-surface-variant font-body-md text-body-md">Tidak ada alat yang ditemukan.</td></tr>
 <?php endif; ?>
 </tbody>
 </table>
 </div>
 <!-- Pagination Footer -->
-<div class="p-space-md bg-surface-container-low flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-surface-variant/30">
-<span class="font-body-sm text-body-sm text-on-surface-variant">Menampilkan <strong class="text-on-surface">1-5</strong> dari <strong class="text-on-surface">42</strong> item inventaris</span>
-<div class="flex items-center gap-1">
-<button class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant disabled:opacity-40" disabled="" type="button">
-<span class="material-symbols-outlined text-[18px]">chevron_left</span>
-</button>
-<button class="w-8 h-8 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-bold" type="button">1</button>
-<button class="w-8 h-8 rounded-lg hover:bg-surface-container text-on-surface font-label-md text-label-md" type="button">2</button>
-<button class="w-8 h-8 rounded-lg hover:bg-surface-container text-on-surface font-label-md text-label-md" type="button">3</button>
-<span class="px-1 text-outline">...</span>
-<button class="w-8 h-8 rounded-lg hover:bg-surface-container text-on-surface font-label-md text-label-md" type="button">9</button>
-<button class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface" type="button">
-<span class="material-symbols-outlined text-[18px]">chevron_right</span>
-</button>
+<div class="p-space-md bg-surface-container-low flex flex-wrap items-center justify-between gap-3">
+<span>Menampilkan <?= $filteredCount ? $offset + 1 : 0 ?>–<?= $offset + count($equipment) ?> dari <?= $filteredCount ?> item inventaris</span>
+<div class="flex items-center gap-3">
+<?php if ($page > 1): ?><a class="text-primary" href="<?= e($pageUrl($page - 1)) ?>">Sebelumnya</a><?php endif; ?>
+<span>Halaman <?= $page ?> / <?= $totalPages ?></span>
+<?php if ($page < $totalPages): ?><a class="text-primary" href="<?= e($pageUrl($page + 1)) ?>">Selanjutnya</a><?php endif; ?>
 </div>
 </div>
 </div>
@@ -358,6 +426,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <input type="hidden" name="op" value="save">
 <input type="hidden" name="id" value="<?= (int) $c['id'] ?>">
 <input type="hidden" name="name" value="<?= e($c['name']) ?>">
+<input type="hidden" name="is_active" value="<?= $c['is_active'] ? '1' : '0' ?>">
 <button type="submit" class="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors" title="Ubah nama" onclick="var n = prompt('Nama kategori:', this.form.name.value); if (!n) { return false; } this.form.name.value = n;">
 <span class="material-symbols-outlined text-[18px]">edit</span>
 </button>
@@ -423,17 +492,85 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <input class="<?= $inCls ?> font-bold" type="number" name="daily_rate" min="1" required/>
 </div>
 </div>
-<div class="flex flex-col gap-1.5">
-<label class="font-label-lg text-label-lg text-on-surface font-semibold">Stok per Basecamp (Total / Tidak Layak Sewa)</label>
-<div class="grid grid-cols-2 md:grid-cols-4 gap-space-sm">
-<?php foreach ($basecamps as $b): ?>
-<div class="flex flex-col gap-1 p-2 rounded-xl bg-surface-container-low">
-<span class="font-label-md text-label-md font-bold text-on-surface capitalize"><?= e($b['city']) ?></span>
-<input class="px-2 py-1.5 rounded-lg bg-surface-container-lowest font-body-sm text-body-sm" type="number" min="0" name="stock[<?= e($b['id']) ?>][total_units]" value="0" title="Total unit"/>
-<input class="px-2 py-1.5 rounded-lg bg-surface-container-lowest font-body-sm text-body-sm" type="number" min="0" name="stock[<?= e($b['id']) ?>][unavailable_units]" value="0" title="Unit tidak layak sewa"/>
-</div>
-<?php endforeach; ?>
-</div>
+<div class="flex flex-col gap-2">
+
+    <label class="font-label-lg text-label-lg text-on-surface font-semibold">
+        Stok per Basecamp
+    </label>
+
+    <p class="text-xs text-on-surface-variant">
+        Masukkan total alat dan jumlah alat yang tidak layak
+        disewakan karena rusak atau hilang.
+    </p>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+
+        <?php foreach ($basecamps as $b): ?>
+
+        <div class="flex flex-col gap-2 p-3 rounded-xl bg-surface-container-low">
+
+            <span class="font-label-md text-label-md font-bold text-on-surface capitalize">
+                <?= e($b['city']) ?>
+            </span>
+
+            <label class="text-xs font-medium text-on-surface-variant">
+                Total Stok (Unit)
+            </label>
+
+            <input
+                class="w-full min-w-0 px-2 py-2 rounded-lg bg-surface-container-lowest font-body-sm text-body-sm"
+                type="number"
+                min="0"
+                step="1"
+                name="stock[<?= e($b['id']) ?>][total_units]"
+                value="0"
+                placeholder="Total stok"
+                title="Jumlah keseluruhan alat"
+                aria-label="Total stok <?= e($b['city']) ?>"
+                required
+            />
+
+            <label class="text-xs font-medium text-on-surface-variant">
+                Tidak Layak Sewa
+            </label>
+
+            <input
+                class="w-full min-w-0 px-2 py-2 rounded-lg bg-surface-container-lowest font-body-sm text-body-sm"
+                type="number"
+                min="0"
+                step="1"
+                name="stock[<?= e($b['id']) ?>][unavailable_units]"
+                value="0"
+                placeholder="Tidak layak"
+                title="Jumlah alat rusak atau hilang"
+                aria-label="Stok tidak layak <?= e($b['city']) ?>"
+                required
+            />
+
+            <p class="text-[11px] text-on-surface-variant">
+                Isi 0 jika semua alat layak sewa.
+            </p>
+
+        </div>
+
+        <?php endforeach; ?>
+
+    </div>
+
+    <div class="flex items-start gap-2 p-3 rounded-xl bg-surface-container-low">
+
+        <span class="material-symbols-outlined text-primary text-[18px]">
+            info
+        </span>
+
+        <p class="text-xs text-on-surface-variant">
+            Stok layak sewa = Total Stok - Stok Tidak Layak.
+            Jumlah stok tidak layak tidak boleh melebihi
+            total stok pada masing-masing basecamp.
+        </p>
+
+    </div>
+
 </div>
 <div class="flex flex-col gap-1.5">
 <label class="font-label-lg text-label-lg text-on-surface font-semibold">Foto Alat (JPG, PNG, atau WEBP, maks 2 MB)</label>

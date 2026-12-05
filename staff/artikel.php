@@ -2,7 +2,8 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/staff_article_data.php';
 
-require_role(['staff', 'admin']);
+require_once __DIR__ . '/../includes/staff_remaining.php';
+remaining_role(['staff', 'admin']);
 
 $pageTitle = "Artikel";
 $bodyClass = "bg-surface font-body-md text-body-md text-on-surface antialiased";
