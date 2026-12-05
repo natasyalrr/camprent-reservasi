@@ -140,6 +140,44 @@ try {
     }
 
     // Gunakan transaksi agar data tersimpan secara konsisten.
+    // Identifikasi permintaan booking yang sama.
+    $requestHash = hash('sha256', json_encode([
+        $userId,
+        $basecampId,
+        $startDate,
+        $endDate,
+        $renterName,
+        $renterEmail,
+        $renterPhone,
+        $destination,
+        $notes,
+        $items
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+    $recentRequests =
+        $_SESSION['booking_recent_requests'] ?? [];
+
+    // Hapus catatan permintaan yang sudah kedaluwarsa.
+    foreach ($recentRequests as $key => $request) {
+        if (time() - $request['created_at'] >= 60) {
+            unset($recentRequests[$key]);
+        }
+    }
+
+    $_SESSION['booking_recent_requests'] =
+        $recentRequests;
+
+    // Jangan membuat reservasi yang sama dua kali.
+    if (isset($recentRequests[$requestHash])) {
+        booking_flash(
+            true,
+            'Reservasi sudah dibuat sebelumnya.',
+            $recentRequests[$requestHash]['booking_code']
+        );
+
+        redirect('user/riwayat.php');
+    }
+
     $pdo = db();
     $pdo->beginTransaction();
 
@@ -520,6 +558,12 @@ try {
 
     // Simpan seluruh transaksi.
     $pdo->commit();
+
+    // Catat permintaan setelah transaksi berhasil.
+    $_SESSION['booking_recent_requests'][$requestHash] = [
+        'booking_code' => $bookingCode,
+        'created_at' => time()
+    ];
 
     booking_flash(
         true,
