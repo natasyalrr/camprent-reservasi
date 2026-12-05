@@ -373,7 +373,9 @@ Keterangan Akhir Pemeriksaan (Log Operasional)
 </div>
 </div>
 <div class="flex items-center gap-2">
-<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant font-label-sm text-label-sm hover:bg-surface-container-high" type="button">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant font-label-sm text-label-sm hover:bg-surface-container-high"
+type="button"
+onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pengembalian')) ?>'">
 <span class="material-symbols-outlined text-[16px]">file_download</span>
 <span>Ekspor CSV</span>
 </button>

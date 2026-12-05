@@ -1,4 +1,3 @@
-
 <?php
 /** Koneksi PDO tunggal. Pakai: $pdo = db(); $st = $pdo->prepare('... WHERE id = ?'); $st->execute([$id]); */
 function db(): PDO
