@@ -1,9 +1,11 @@
 <?php
+
 declare(strict_types=1);
 
 /**
  * Backend pembuatan reservasi CampRent.
- * Validasi tanggal, stok, harga, dan pembayaran sandbox.
+ * Validasi tanggal, stok, harga, pembayaran sandbox,
+ * dan pencatatan audit log.
  */
 
 require_once __DIR__ . '/../../includes/bootstrap.php';
@@ -71,6 +73,7 @@ $items = $_POST['items'] ?? [];
 $pdo = null;
 
 try {
+
     // Validasi informasi penyewa.
     if (
         $renterName === '' ||
@@ -478,6 +481,41 @@ try {
         $bookingId,
         $paymentCode,
         $totalAmount
+    ]);
+
+    // Catat aktivitas pembuatan reservasi.
+    $newValues = json_encode([
+        'booking_code' => $bookingCode,
+        'basecamp_id' => $basecampId,
+        'start_date' => $startDate,
+        'end_date' => $endDate,
+        'total_days' => $totalDays,
+        'total_amount' => $totalAmount,
+        'booking_status' => 'pending',
+        'payment_status' => 'pending',
+        'items' => $bookingItems
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO audit_logs (
+            user_id,
+            action,
+            entity_type,
+            entity_id,
+            old_values,
+            new_values,
+            ip_address
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+
+    $stmt->execute([
+        $userId,
+        'create_booking',
+        'booking',
+        (string) $bookingId,
+        null,
+        $newValues,
+        $_SERVER['REMOTE_ADDR'] ?? null
     ]);
 
     // Simpan seluruh transaksi.
