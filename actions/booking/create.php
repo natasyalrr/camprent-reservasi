@@ -1,9 +1,11 @@
 <?php
+
 declare(strict_types=1);
 
 /**
  * Backend pembuatan reservasi CampRent.
- * Validasi tanggal, stok, harga, dan pembayaran sandbox.
+ * Validasi tanggal, stok, harga, pembayaran sandbox,
+ * dan pencatatan audit log.
  */
 
 require_once __DIR__ . '/../../includes/bootstrap.php';
@@ -71,6 +73,7 @@ $items = $_POST['items'] ?? [];
 $pdo = null;
 
 try {
+
     // Validasi informasi penyewa.
     if (
         $renterName === '' ||
@@ -137,6 +140,44 @@ try {
     }
 
     // Gunakan transaksi agar data tersimpan secara konsisten.
+    // Identifikasi permintaan booking yang sama.
+    $requestHash = hash('sha256', json_encode([
+        $userId,
+        $basecampId,
+        $startDate,
+        $endDate,
+        $renterName,
+        $renterEmail,
+        $renterPhone,
+        $destination,
+        $notes,
+        $items
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+    $recentRequests =
+        $_SESSION['booking_recent_requests'] ?? [];
+
+    // Hapus catatan permintaan yang sudah kedaluwarsa.
+    foreach ($recentRequests as $key => $request) {
+        if (time() - $request['created_at'] >= 60) {
+            unset($recentRequests[$key]);
+        }
+    }
+
+    $_SESSION['booking_recent_requests'] =
+        $recentRequests;
+
+    // Jangan membuat reservasi yang sama dua kali.
+    if (isset($recentRequests[$requestHash])) {
+        booking_flash(
+            true,
+            'Reservasi sudah dibuat sebelumnya.',
+            $recentRequests[$requestHash]['booking_code']
+        );
+
+        redirect('user/riwayat.php');
+    }
+
     $pdo = db();
     $pdo->beginTransaction();
 
@@ -480,8 +521,49 @@ try {
         $totalAmount
     ]);
 
+    // Catat aktivitas pembuatan reservasi.
+    $newValues = json_encode([
+        'booking_code' => $bookingCode,
+        'basecamp_id' => $basecampId,
+        'start_date' => $startDate,
+        'end_date' => $endDate,
+        'total_days' => $totalDays,
+        'total_amount' => $totalAmount,
+        'booking_status' => 'pending',
+        'payment_status' => 'pending',
+        'items' => $bookingItems
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO audit_logs (
+            user_id,
+            action,
+            entity_type,
+            entity_id,
+            old_values,
+            new_values,
+            ip_address
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+
+    $stmt->execute([
+        $userId,
+        'create_booking',
+        'booking',
+        (string) $bookingId,
+        null,
+        $newValues,
+        $_SERVER['REMOTE_ADDR'] ?? null
+    ]);
+
     // Simpan seluruh transaksi.
     $pdo->commit();
+
+    // Catat permintaan setelah transaksi berhasil.
+    $_SESSION['booking_recent_requests'][$requestHash] = [
+        'booking_code' => $bookingCode,
+        'created_at' => time()
+    ];
 
     booking_flash(
         true,
