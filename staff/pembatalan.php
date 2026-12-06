@@ -55,7 +55,7 @@ if ($bookingIds) {
 $payments = [];
 if ($bookingIds) {
     $ph = implode(',', array_fill(0, count($bookingIds), '?'));
-    $s = $pdo->prepare("SELECT booking_id, payment_code, payment_method, amount, payment_status, payment_proof, paid_at FROM payments WHERE booking_id IN ($ph) ORDER BY id");
+    $s = $pdo->prepare("SELECT id, booking_id, payment_code, payment_method, amount, payment_status, payment_proof, paid_at FROM payments WHERE booking_id IN ($ph) ORDER BY id");
     $s->execute($bookingIds);
     foreach ($s->fetchAll() as $pay) {
         $payments[$pay['booking_id']][] = $pay;
@@ -63,12 +63,12 @@ if ($bookingIds) {
 }
 $payMethodTxt = ['bank_transfer' => 'Transfer Bank', 'e_wallet' => 'E-Wallet', 'cash' => 'Tunai', 'dummy' => 'Pembayaran Sandbox'];
 $payStatusTxt = ['paid' => 'Lunas', 'pending' => 'Menunggu', 'failed' => 'Gagal', 'refunded' => 'Dikembalikan'];
-// Hanya path gambar di dalam folder uploads/ yang boleh ditampilkan sebagai bukti.
-$proofUrl = static function (?string $path): ?string {
-    if ($path === null || $path === '') return null;
-    $path = ltrim(str_replace('\\', '/', $path), '/');
-    if (!preg_match('#^uploads/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9._-]+\.(?:jpe?g|png|webp)$#i', $path) || str_contains($path, '..')) return null;
-    return url($path);
+require_once __DIR__ . '/../includes/payment_proof.php';
+// Bukti pembayaran privat: hanya lewat endpoint yang mengecek login & hak akses.
+$proofUrl = static function (int $paymentId, ?string $file): ?string {
+    if ($file === null || $file === '') return null;
+    if (!preg_match('/\.(?:jpe?g|png|webp)$/i', $file)) return null;
+    return payment_proof_url($paymentId);
 };
 $refundTxt = ['processed' => 'Refund sudah diproses', 'pending' => 'Refund menunggu diproses', 'not_required' => 'Tanpa refund'];
 require __DIR__ . '/../includes/layout_staff_top.php';
@@ -174,7 +174,7 @@ Menunggu Keputusan
 <?php if (!$pays): ?>
 <p class="p-space-sm rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface-variant">Belum ada catatan pembayaran untuk reservasi ini.</p>
 <?php endif; ?>
-<?php foreach ($pays as $pay): $proof = $proofUrl($pay['payment_proof']); ?>
+<?php foreach ($pays as $pay): $proof = $proofUrl((int) $pay['id'], $pay['payment_proof']); ?>
 <div class="p-space-sm rounded-lg bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-space-sm">
 <div class="flex flex-col">
 <span class="font-label-lg text-label-lg text-on-surface font-semibold"><?= e($pay['payment_code']) ?> &middot; <?= e(rupiah((float) $pay['amount'])) ?></span>

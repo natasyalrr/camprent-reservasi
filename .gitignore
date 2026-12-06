@@ -10,3 +10,7 @@ node_modules/
 uploads/images/*
 !uploads/images/.gitkeep
 test_*.php
+
+storage/payment-proofs/*
+!storage/payment-proofs/.gitkeep
+!storage/payment-proofs/.htaccess
