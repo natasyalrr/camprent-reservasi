@@ -101,7 +101,9 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=reserv
 <span class="material-symbols-outlined text-[18px] text-primary">download</span>
 <span>Ekspor Laporan (.CSV)</span>
 </button>
-<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors font-label-lg text-label-lg shadow-sm" type="button" disabled title="Cetak jadwal khusus belum tersedia">
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors font-label-lg text-label-lg shadow-sm" type="button"
+onclick="window.open('<?= e(url('actions/reservasi/print-jadwal.php' . ($basecamp !== '' ? '?basecamp=' . urlencode($basecamp) : ''))) ?>', '_blank')"
+title="Cetak jadwal serah terima hari ini">
 <span class="material-symbols-outlined text-[18px] text-primary">print</span>
 <span>Cetak Jadwal Serah</span>
 </button>
@@ -304,7 +306,12 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=reserv
 <div id="detail-reservasi" class="bg-surface-container-lowest rounded-2xl shadow-xl overflow-hidden mb-space-xl">
 <div class="bg-[#1f3d2b] text-surface px-space-lg py-4 flex justify-between items-center">
 <h2 class="font-headline-sm">Detail Reservasi #<?= e($detail['booking_code']) ?></h2>
+<div class="flex items-center gap-4">
+<?php if (in_array($detail['booking_status'], ['confirmed', 'rented', 'completed'], true)): ?>
+<a href="<?= e(url('actions/reservasi/print-surat-jalan.php?id=' . (int) $detail['id'])) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-secondary-fixed font-bold"><span class="material-symbols-outlined text-[18px]">print</span>Cetak Surat Jalan</a>
+<?php endif; ?>
 <a href="<?= e($link()) ?>" class="text-secondary-fixed">Tutup</a>
+</div>
 </div>
 <div class="p-space-lg grid grid-cols-1 lg:grid-cols-2 gap-space-md">
 <div class="bg-surface-container-low rounded-xl p-space-md space-y-2">
