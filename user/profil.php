@@ -279,11 +279,25 @@ require __DIR__ . '/../includes/layout_user_top.php';
 </section>
 <!-- Logout / Tombol Keluar -->
 <div class="pt-2">
-<button class="w-full h-12 rounded-xl bg-error-container/60 hover:bg-error-container text-on-error-container font-label-lg text-label-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all" onclick="handleLogout()" type="button">
-<span class="material-symbols-outlined text-[20px] text-error">logout</span>
-      Keluar dari Akun
-    </button>
-<p class="text-center font-label-sm text-label-sm text-outline mt-3">CampRent versi 2.4.1 — Sahabat Petualangan Alam</p>
+    <form method="post"
+          action="<?= e(url('auth/logout.php')) ?>"
+          onsubmit="return confirm('Apakah Anda yakin ingin keluar dari akun CampRent?');">
+
+        <?= csrf_field() ?>
+
+        <button
+            type="submit"
+            class="w-full h-12 rounded-xl bg-error-container/60 hover:bg-error-container text-on-error-container font-label-lg text-label-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all">
+
+            <span class="material-symbols-outlined text-[20px] text-error">logout</span>
+            Keluar dari Akun
+        </button>
+
+    </form>
+
+    <p class="text-center font-label-sm text-label-sm text-outline mt-3">
+        CampRent versi 2.4.1 — Sahabat Petualangan Alam
+    </p>
 </div>
 </div>
 <!-- Inline Micro-interactions & Toast Notification Logic -->
@@ -373,10 +387,5 @@ require __DIR__ . '/../includes/layout_user_top.php';
     }, 2800);
   }
 
-  function handleLogout() {
-    if (confirm('Apakah Anda yakin ingin keluar dari akun CampRent?')) {
-      showToast('Sesi Anda telah diakhiri.');
-    }
-  }
 </script></main>
 <?php require __DIR__ . '/../includes/layout_user_bottom.php'; ?>
