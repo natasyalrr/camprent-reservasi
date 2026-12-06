@@ -52,6 +52,24 @@ if ($bookingIds) {
         $items[$it['booking_id']][] = $it['quantity'] . 'x ' . $it['item_name'];
     }
 }
+$payments = [];
+if ($bookingIds) {
+    $ph = implode(',', array_fill(0, count($bookingIds), '?'));
+    $s = $pdo->prepare("SELECT booking_id, payment_code, payment_method, amount, payment_status, payment_proof, paid_at FROM payments WHERE booking_id IN ($ph) ORDER BY id");
+    $s->execute($bookingIds);
+    foreach ($s->fetchAll() as $pay) {
+        $payments[$pay['booking_id']][] = $pay;
+    }
+}
+$payMethodTxt = ['bank_transfer' => 'Transfer Bank', 'e_wallet' => 'E-Wallet', 'cash' => 'Tunai', 'dummy' => 'Pembayaran Sandbox'];
+$payStatusTxt = ['paid' => 'Lunas', 'pending' => 'Menunggu', 'failed' => 'Gagal', 'refunded' => 'Dikembalikan'];
+// Hanya path gambar di dalam folder uploads/ yang boleh ditampilkan sebagai bukti.
+$proofUrl = static function (?string $path): ?string {
+    if ($path === null || $path === '') return null;
+    $path = ltrim(str_replace('\\', '/', $path), '/');
+    if (!preg_match('#^uploads/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9._-]+\.(?:jpe?g|png|webp)$#i', $path) || str_contains($path, '..')) return null;
+    return url($path);
+};
 $refundTxt = ['processed' => 'Refund sudah diproses', 'pending' => 'Refund menunggu diproses', 'not_required' => 'Tanpa refund'];
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
@@ -149,6 +167,29 @@ Menunggu Keputusan
 <?php endforeach; ?>
 </div>
 <?php endif; ?>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Pembayaran Tercatat:</span>
+<?php $pays = $payments[$c['booking_id']] ?? []; ?>
+<?php if (!$pays): ?>
+<p class="p-space-sm rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface-variant">Belum ada catatan pembayaran untuk reservasi ini.</p>
+<?php endif; ?>
+<?php foreach ($pays as $pay): $proof = $proofUrl($pay['payment_proof']); ?>
+<div class="p-space-sm rounded-lg bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-space-sm">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-semibold"><?= e($pay['payment_code']) ?> &middot; <?= e(rupiah((float) $pay['amount'])) ?></span>
+<span class="font-body-sm text-body-sm text-on-surface-variant"><?= e($payMethodTxt[$pay['payment_method']] ?? $pay['payment_method']) ?> &middot; <?= e($payStatusTxt[$pay['payment_status']] ?? $pay['payment_status']) ?><?= $pay['paid_at'] ? ' &middot; ' . e(waktu_pendek($pay['paid_at'])) : '' ?></span>
+</div>
+<?php if ($proof): ?>
+<a href="<?= e($proof) ?>" target="_blank" rel="noopener" class="shrink-0 inline-flex items-center gap-2 text-primary font-label-sm text-label-sm font-bold hover:underline">
+<img src="<?= e($proof) ?>" alt="Bukti pembayaran <?= e($pay['payment_code']) ?>" class="w-12 h-12 object-cover rounded-md border border-outline-variant/40" loading="lazy">
+<span>Pratinjau Bukti</span>
+</a>
+<?php else: ?>
+<span class="shrink-0 font-label-sm text-label-sm text-on-surface-variant">Bukti belum diunggah</span>
+<?php endif; ?>
+</div>
+<?php endforeach; ?>
 </div>
 <div class="flex flex-col gap-space-xs">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Keterangan Alasan Pelanggan:</span>
