@@ -11,19 +11,28 @@ header('Cache-Control: no-store');
 $from = $_GET['from'] ?? date('Y-m-d', strtotime('-29 days'));
 $to = $_GET['to'] ?? date('Y-m-d');
 $basecamp = $_GET['basecamp'] ?? '';
+$kategori = $_GET['kategori'] ?? '';
 
 try {
 
     // Validasi parameter.
     if (!is_string($from) ||
         !is_string($to) ||
-        !is_string($basecamp)) {
+        !is_string($basecamp) ||
+        !is_string($kategori)) {
 
         throw new DomainException('Filter tidak valid.');
     }
 
     // Mengambil data laporan dari database.
-    $data = staff_report_data($from, $to, $basecamp);
+    $data = staff_report_data($from, $to, $basecamp, $kategori);
+
+    $kategoriLabel = 'Semua Kategori';
+    if ($kategori !== '') {
+        $stmt = db()->prepare('SELECT name FROM categories WHERE id = ?');
+        $stmt->execute([$kategori]);
+        $kategoriLabel = (string) $stmt->fetchColumn();
+    }
 
 } catch (DomainException $e) {
 
@@ -358,6 +367,7 @@ $reports = [
         <?= e($basecamp !== ''
             ? ucfirst($basecamp)
             : 'Semua Basecamp') ?>
+        | Kategori: <?= e($kategoriLabel) ?>
     </p>
 
     <p>
