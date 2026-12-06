@@ -3,7 +3,10 @@
  * bootstrap.php — dimuat di baris pertama SETIAP halaman.
  * Isi: konfigurasi, sesi aman, helper (e, url, asset, redirect), auth.
  */
+
 declare(strict_types=1);
+
+date_default_timezone_set('Asia/Jakarta');
 
 define('ROOT_PATH', dirname(__DIR__));
 
