@@ -7,7 +7,7 @@
 require_once __DIR__ . '/../../includes/staff_remaining.php';
 remaining_post(['staff', 'admin']);
 
-$pdo  = db();
+$pdo = db();
 $user = current_user();
 $back = 'staff/reservasi.php';
 
@@ -107,12 +107,60 @@ try {
     }
 
     $newStatus = $decision === 'confirm' ? 'confirmed' : 'rejected';
-    $label     = $decision === 'confirm' ? 'Dikonfirmasi' : 'Ditolak';
-    $who       = $user['full_name'] ?? $user['nama'] ?? 'staff';
-    $entry     = '[' . date('Y-m-d H:i') . " $label oleh $who]" . ($note !== '' ? " $note" : '');
-    $notes     = trim(((string) $booking['notes']) . "\n" . $entry);
+    $label = $decision === 'confirm' ? 'Dikonfirmasi' : 'Ditolak';
+    $who = $user['full_name'] ?? $user['nama'] ?? 'staff';
+    $entry = '[' . date('Y-m-d H:i') . " $label oleh $who]" . ($note !== '' ? " $note" : '');
+    $notes = trim(((string) $booking['notes']) . "\n" . $entry);
 
     $pdo->prepare('UPDATE bookings SET booking_status = ?, notes = ? WHERE id = ?')->execute([$newStatus, $notes, $id]);
+
+    if ($decision === 'confirm') {
+
+        $stmt = $pdo->prepare(
+            'SELECT id FROM pickup_records
+         WHERE booking_id = ?
+         LIMIT 1'
+        );
+
+        $stmt->execute([$id]);
+
+        if (!$stmt->fetch()) {
+
+            $pickupCode = 'PU-' . strtoupper(
+                bin2hex(random_bytes(16))
+            );
+
+            $stmt = $pdo->prepare(
+                "INSERT INTO pickup_records (
+                booking_id,
+                pickup_code,
+                pickup_status,
+                checklist_confirmed,
+                notes
+            ) VALUES (?, ?, 'pending', 0, ?)"
+            );
+
+            $stmt->execute([
+                $id,
+                $pickupCode,
+                'Kode pickup dibuat saat reservasi dikonfirmasi.'
+            ]);
+
+            $pickupId = (int) $pdo->lastInsertId();
+
+            log_action(
+                $pdo,
+                'pickup.generate',
+                'pickup_records',
+                $pickupId,
+                [],
+                [
+                    'booking_id' => $id,
+                    'pickup_status' => 'pending'
+                ]
+            );
+        }
+    }
     log_action(
         $pdo,
         'booking.' . $decision,

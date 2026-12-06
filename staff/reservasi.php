@@ -47,6 +47,30 @@ if ($id) {
     if ($detail) { $stmt = $pdo->prepare('SELECT item_name, quantity FROM booking_items WHERE booking_id=? ORDER BY id'); $stmt->execute([$id]); $detailItems=$stmt->fetchAll(); }
 }
 
+$pickupDetail = null;
+$hasCancellation = false;
+
+if ($detail) {
+    $stmt = $pdo->prepare(
+        'SELECT * FROM pickup_records
+         WHERE booking_id = ?
+         LIMIT 1'
+    );
+
+    $stmt->execute([$detail['id']]);
+    $pickupDetail = $stmt->fetch() ?: null;
+
+    $stmt = $pdo->prepare(
+        "SELECT COUNT(*)
+         FROM cancellations
+         WHERE booking_id = ?
+         AND status IN ('pending', 'approved')"
+    );
+
+    $stmt->execute([$detail['id']]);
+    $hasCancellation = (int) $stmt->fetchColumn() > 0;
+}
+
 $items = [];
 if ($rows) {
     $ids = array_column($rows, 'id');
@@ -327,6 +351,164 @@ title="Cetak jadwal serah terima hari ini">
 <p>Subtotal: <?= e(rupiah((float)$detail['subtotal'])) ?></p><p>Total: <?= e(rupiah((float)$detail['total_amount'])) ?></p>
 <p>Status: <?= e($statusUi[$detail['booking_status']][0] ?? $detail['booking_status']) ?></p>
 <p>Pembayaran: <?= e($payUi[$detail['payment_status']][0] ?? $detail['payment_status']) ?></p>
+
+<hr class="my-4 border-outline-variant">
+
+<h3 class="font-bold text-primary">
+    Serah Terima Peralatan
+</h3>
+
+<?php if ($pickupDetail): ?>
+
+    <p>
+        Status pickup:
+        <strong>
+            <?= e([
+                'pending' => 'Menunggu Pengambilan',
+                'verified' => 'Terverifikasi',
+                'handed_over' => 'Sudah Diserahkan'
+            ][$pickupDetail['pickup_status']]
+                ?? $pickupDetail['pickup_status']) ?>
+        </strong>
+    </p>
+
+    <?php if ($pickupDetail['picked_up_at']): ?>
+        <p>
+            Waktu pengambilan:
+            <?= e($pickupDetail['picked_up_at']) ?>
+        </p>
+    <?php endif; ?>
+
+<?php endif; ?>
+
+<?php if (
+    $detail['booking_status'] === 'confirmed'
+    && $detail['payment_status'] === 'paid'
+    && !$hasCancellation
+    && ($pickupDetail['pickup_status'] ?? '')
+        !== 'handed_over'
+): ?>
+
+    <?php if (!$pickupDetail): ?>
+
+        <form method="post"
+              action="<?= e(url(
+                  'actions/reservasi/handover.php'
+              )) ?>">
+
+            <?= csrf_field() ?>
+
+            <input type="hidden"
+                   name="id"
+                   value="<?= (int) $detail['id'] ?>">
+
+            <input type="hidden"
+                   name="decision"
+                   value="generate">
+
+            <button type="submit"
+                    class="px-4 py-2 rounded-lg
+                           bg-primary text-on-primary
+                           font-bold">
+                Buat Kode Pickup
+            </button>
+
+        </form>
+
+    <?php else: ?>
+
+        <form method="post"
+              action="<?= e(url(
+                  'actions/reservasi/handover.php'
+              )) ?>"
+              class="space-y-3 mt-3"
+              onsubmit="return confirm(
+                  'Konfirmasi serah terima peralatan?'
+              );">
+
+            <?= csrf_field() ?>
+
+            <input type="hidden"
+                   name="id"
+                   value="<?= (int) $detail['id'] ?>">
+
+            <input type="hidden"
+                   name="decision"
+                   value="handover">
+
+            <label class="block font-bold">
+                Kode Pengambilan
+
+                <input type="text"
+                       name="pickup_code"
+                       maxlength="50"
+                       required
+                       autocomplete="off"
+                       placeholder="Masukkan kode pickup User"
+                       class="w-full mt-1 px-3 py-2
+                              rounded-lg bg-surface
+                              border border-outline">
+            </label>
+
+            <label class="flex items-start gap-2">
+                <input type="checkbox"
+                       name="checklist_confirmed"
+                       value="1"
+                       required
+                       class="mt-1 accent-primary">
+
+                <span>
+                    Identitas penyewa, jumlah,
+                    kelengkapan, dan kondisi fisik
+                    peralatan sudah diperiksa.
+                </span>
+            </label>
+
+            <label class="block font-bold">
+                Catatan Serah Terima
+
+                <textarea name="note"
+                          maxlength="1000"
+                          rows="3"
+                          placeholder="Catatan opsional"
+                          class="w-full mt-1 px-3 py-2
+                                 rounded-lg bg-surface
+                                 border border-outline"></textarea>
+            </label>
+
+            <button type="submit"
+                    class="w-full px-4 py-3 rounded-lg
+                           bg-primary text-on-primary
+                           font-bold">
+                Konfirmasi Serah Terima
+            </button>
+
+        </form>
+
+    <?php endif; ?>
+
+<?php elseif ($detail['booking_status'] === 'rented'): ?>
+
+    <p class="text-primary font-bold">
+        Reservasi sedang disewa.
+    </p>
+
+    <a href="<?= e(url('staff/pengembalian.php')) ?>"
+       class="inline-block mt-2 text-primary font-bold">
+        Buka Halaman Pengembalian
+    </a>
+
+<?php elseif ($detail['booking_status'] === 'completed'): ?>
+
+    <p>Transaksi penyewaan telah selesai.</p>
+
+<?php else: ?>
+
+    <p class="text-on-surface-variant">
+        Reservasi belum memenuhi syarat serah terima.
+    </p>
+
+<?php endif; ?>
 </div></div>
 </div>
 <?php endif; ?>
