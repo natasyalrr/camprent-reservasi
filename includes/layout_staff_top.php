@@ -65,7 +65,9 @@ $linkOn  = 'bg-[#275334] text-secondary-fixed font-bold';
     <a class="flex items-center gap-space-sm px-space-sm py-2 rounded-lg transition-colors font-label-lg text-label-lg <?= $linkOff ?>" href="<?= e(url('index.php')) ?>">
       <span class="material-symbols-outlined text-[20px]">travel_explore</span><span>Lihat website</span>
     </a>
-    <form method="post" action="<?= e(url('auth/logout.php')) ?>">
+    <form method="post"
+      action="<?= e(url('auth/logout.php')) ?>"
+      onsubmit="return confirm('Apakah Anda yakin ingin keluar dari akun CampRent?');">
       <?= csrf_field() ?>
       <button type="submit" class="w-full flex items-center gap-space-sm px-space-sm py-2 rounded-lg text-[#ffdad6] hover:bg-[#ba1a1a]/20 hover:text-surface transition-colors font-label-lg text-label-lg">
         <span class="material-symbols-outlined text-[20px]">logout</span><span>Keluar</span>
