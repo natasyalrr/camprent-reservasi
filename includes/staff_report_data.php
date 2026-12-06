@@ -4,7 +4,8 @@ require_once __DIR__ . '/staff_remaining.php';
 function staff_report_data(
     string $from,
     string $to,
-    string $basecamp = ''
+    string $basecamp = '',
+    string $category = ''
 ): array {
 
     remaining_role(['staff', 'admin']);
@@ -36,6 +37,20 @@ function staff_report_data(
 
         if (!$stmt->fetchColumn()) {
             throw new DomainException('Basecamp tidak ditemukan.');
+        }
+    }
+
+    // Validasi kategori alat (opsional, hanya memengaruhi data stok).
+    if ($category !== '') {
+
+        $stmt = $pdo->prepare(
+            'SELECT id FROM categories WHERE id = ?'
+        );
+
+        $stmt->execute([$category]);
+
+        if (!ctype_digit($category) || !$stmt->fetchColumn()) {
+            throw new DomainException('Kategori tidak ditemukan.');
         }
     }
 
@@ -94,10 +109,11 @@ function staff_report_data(
         FROM equipment_stocks s
         JOIN equipment e ON e.id = s.equipment_id
         WHERE (? = '' OR s.basecamp_id = ?)
+          AND (? = '' OR e.category_id = ?)
         ORDER BY e.name, s.basecamp_id
     ");
 
-    $stmt->execute([$basecamp, $basecamp]);
+    $stmt->execute([$basecamp, $basecamp, $category, $category]);
 
     $stock = $stmt->fetchAll(PDO::FETCH_ASSOC);
 

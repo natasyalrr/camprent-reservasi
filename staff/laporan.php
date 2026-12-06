@@ -22,11 +22,15 @@ $basecamp = is_string($_GET['basecamp'] ?? null)
     ? $_GET['basecamp']
     : '';
 
+$kategori = is_string($_GET['kategori'] ?? null)
+    ? $_GET['kategori']
+    : '';
+
 $error = '';
 
 try {
 
-    $data = staff_report_data($from, $to, $basecamp);
+    $data = staff_report_data($from, $to, $basecamp, $kategori);
 
 } catch (DomainException $e) {
 
@@ -35,14 +39,21 @@ try {
     $from = date('Y-m-d', strtotime('-29 days'));
     $to = date('Y-m-d');
     $basecamp = '';
+    $kategori = '';
 
-    $data = staff_report_data($from, $to, $basecamp);
+    $data = staff_report_data($from, $to, $basecamp, $kategori);
 }
 
 $basecamps = $pdo->query(
     'SELECT id, city, branch_name
      FROM basecamps
      ORDER BY city'
+)->fetchAll(PDO::FETCH_ASSOC);
+
+$categories = $pdo->query(
+    'SELECT id, name
+     FROM categories
+     ORDER BY name'
 )->fetchAll(PDO::FETCH_ASSOC);
 
 // Statistik utama.
@@ -151,7 +162,8 @@ $exportParams = http_build_query([
 $printParams = http_build_query([
     'from' => $from,
     'to' => $to,
-    'basecamp' => $basecamp
+    'basecamp' => $basecamp,
+    'kategori' => $kategori
 ]);
 
 require __DIR__ . '/../includes/layout_staff_top.php';
@@ -259,6 +271,30 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 
                     <?= e($bc['city']) ?> -
                     <?= e($bc['branch_name']) ?>
+
+                </option>
+
+                <?php endforeach; ?>
+
+            </select>
+
+        </label>
+
+        <label class="flex flex-col gap-1">
+
+            <span class="font-label-sm">Kategori Alat</span>
+
+            <select name="kategori"
+                class="h-11 px-3 rounded-lg bg-surface-container-low text-on-surface">
+
+                <option value="">Semua Kategori</option>
+
+                <?php foreach ($categories as $cat): ?>
+
+                <option value="<?= (int) $cat['id'] ?>"
+                    <?= $kategori === (string) $cat['id'] ? 'selected' : '' ?>>
+
+                    <?= e($cat['name']) ?>
 
                 </option>
 
@@ -653,7 +689,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 
     <p class="font-body-sm text-on-surface-variant mb-4">
 
-        Kondisi stok saat ini berdasarkan basecamp terpilih.
+        Kondisi stok saat ini berdasarkan basecamp dan kategori terpilih.
         Stok tidak dipengaruhi filter tanggal.
 
     </p>
