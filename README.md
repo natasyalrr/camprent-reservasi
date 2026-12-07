@@ -36,6 +36,7 @@ Aplikasi menghubungkan proses pemesanan pelanggan dengan pengelolaan reservasi, 
 
 - Dashboard operasional dan ringkasan aktivitas reservasi.
 - Pencarian, filter, detail, konfirmasi, dan penolakan reservasi.
+- Validasi pembayaran dummy setelah reservasi dikonfirmasi (bukan transaksi uang sungguhan).
 - Pembuatan kode pickup serta verifikasi kode dan checklist saat serah terima.
 - Review pengajuan pembatalan dan pencatatan refund.
 - Pengembalian perlengkapan, deposit, kerusakan, dan kehilangan.
@@ -109,7 +110,7 @@ Sesuaikan URL dengan lokasi folder proyek di dalam `htdocs`.
 | Staff | <staff@demo.test> | Staff#2026 |
 | User | <user@demo.test> | User#2026 |
 
-Akun ini disediakan untuk demonstrasi dan penilaian UAS pada lingkungan lokal atau lingkungan dengan akses terkendali. Password disimpan dalam bentuk hash. Jangan menggunakan kredensial demo yang dipublikasikan ini untuk akses Admin atau Staff pada situs yang terbuka tanpa pembatasan akses. Verifikasi login setelah import database.
+Akun ini disediakan untuk demonstrasi dan penilaian UAS pada lingkungan lokal atau lingkungan dengan akses terkendali. Password disimpan dalam bentuk hash. Jangan menggunakan kredensial demo yang dipublikasikan ini untuk akses Admin atau Staff pada situs yang terbuka tanpa pembatasan akses. Verifikasi login setelah import database. Pada XAMPP lokal, tambahkan `'show_demo_accounts' => true,` ke array di `config/database.local.php` untuk mengaktifkan Akun Demo Cepat dan login dengan password demo bawaan (hanya koneksi loopback). Di hosting jangan aktifkan opsi ini; ganti password akun demo dengan password unik sebelum publikasi.
 
 ## Alur Reservasi
 
@@ -240,3 +241,11 @@ Kontrol tersebut bukan jaminan keamanan menyeluruh. Konfigurasi lokal, backup pr
 - [Pembagian Kerja](docs/PEMBAGIAN-KERJA.md)
 
 CampRent dikembangkan untuk kebutuhan pembelajaran dan demonstrasi proyek UAS Pemrograman Web.
+
+### Pemeriksaan sebelum hosting
+
+- Gunakan database hasil cleanup yang tidak berisi akun atau transaksi pengujian pribadi. Import melalui panel database, bukan melalui URL publik.
+- Atur password unik untuk akun Admin, Staff, dan User demo; jangan aktifkan `show_demo_accounts` di hosting. Kredensial bawaan yang tercantum di dokumentasi bukan kredensial produksi.
+- Jangan unggah direktori `database`, `docs`, `tests`, skrip `test_*.php`, arsip, atau cadangan ke document root. Aturan `.htaccess` tambahan hanya perlindungan lapis kedua pada Apache; pastikan tidak diabaikan oleh konfigurasi server. Simpan konfigurasi lokal dan bukti pembayaran di lokasi terlindung.
+- Aktifkan HTTPS, `display_errors=Off`, dan logging server. Uji akses URL ke file SQL, konfigurasi, skrip pengujian, dan penyimpanan bukti harus ditolak (403/404). Uji gambar dan halaman aplikasi tetap dapat diakses. Jika hosting menggunakan Nginx, atur penolakan akses di konfigurasi server, karena `.htaccess` tidak berlaku.
+- Uji alur baru User → Staff → User menggunakan salinan database. Jalankan `php tests/backend_user.php` dan `php tests/payment_validation.php` dari terminal. Validasi nominal, status, pembatalan, dan penolakan validasi ganda sebelum demo pickup. Pembayaran adalah simulasi.

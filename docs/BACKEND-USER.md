@@ -320,3 +320,11 @@ Pekerjaan yang masih diperlukan:
 
 File konfigurasi database lokal dan file
 pengujian sementara tidak boleh dipublikasikan.
+
+## Integrasi frontend dan validasi akhir
+
+Halaman katalog, detail alat/paket, keranjang, riwayat, kartu pengambilan dan profil menggunakan fungsi backend yang telah tersedia. Beranda mengambil alat, paket, artikel terbit, dan basecamp dari database. Keranjang disimpan pada sesi dan dikosongkan setelah transaksi berhasil. Durasi sewa dihitung inklusif.
+
+Alur pengujian: User membuat reservasi dummy (`pending/pending`), Staff mengonfirmasi (`confirmed/pending`), Staff membuka Detail dan memvalidasi pembayaran dummy (`confirmed/paid`), User membuka kartu pengambilan, Staff melakukan serah terima (`rented`) dan pengembalian (`completed`). Validasi pembayaran mengunci booking dan record pembayaran, memeriksa pembatalan aktif dan nominal, lalu mengubah kedua status pembayaran serta audit log dalam satu transaksi. Tidak ada payment gateway atau transaksi uang asli.
+
+Tes aturan pembayaran tanpa database: `php tests/payment_validation.php`. Pengujian transaksi MariaDB dan alur browser User–Staff tetap diperlukan. Alamat, kontak darurat, dan perubahan kata sandi User belum tersedia. Jangan gunakan database berisi akun pribadi untuk hosting.
