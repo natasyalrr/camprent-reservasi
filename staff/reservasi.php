@@ -47,6 +47,9 @@ if ($id) {
     if ($detail) { $stmt = $pdo->prepare('SELECT item_name, quantity FROM booking_items WHERE booking_id=? ORDER BY id'); $stmt->execute([$id]); $detailItems=$stmt->fetchAll(); }
 }
 
+require_once __DIR__ . '/../includes/payment_validation.php';
+$paymentCandidate = null;
+$paymentIssue = '';
 $pickupDetail = null;
 $hasCancellation = false;
 
@@ -69,6 +72,12 @@ if ($detail) {
 
     $stmt->execute([$detail['id']]);
     $hasCancellation = (int) $stmt->fetchColumn() > 0;
+    if ($detail['booking_status'] === 'confirmed' && $detail['payment_status'] === 'pending') {
+        $stmt = $pdo->prepare('SELECT * FROM payments WHERE booking_id=? ORDER BY id');
+        $stmt->execute([$detail['id']]);
+        try { $paymentCandidate = dummy_payment_candidate($detail, $stmt->fetchAll(), $hasCancellation); }
+        catch (DomainException $e) { $paymentIssue = $e->getMessage(); }
+    }
 }
 
 $items = [];
@@ -84,7 +93,7 @@ if ($rows) {
 
 $statusUi = [
     'pending'   => ['Menunggu Konfirmasi', 'bg-tertiary-fixed text-on-tertiary-fixed'],
-    'confirmed' => ['Siap Ambil', 'bg-secondary-fixed text-on-secondary-fixed'],
+    'confirmed' => ['Dikonfirmasi', 'bg-secondary-fixed text-on-secondary-fixed'],
     'rented'    => ['Sedang Disewa', 'bg-primary-fixed text-on-primary-fixed'],
     'completed' => ['Selesai', 'bg-surface-container-high text-on-surface-variant'],
     'rejected'  => ['Ditolak', 'bg-error-container text-on-error-container'],
@@ -352,6 +361,16 @@ title="Cetak jadwal serah terima hari ini">
 <p>Status: <?= e($statusUi[$detail['booking_status']][0] ?? $detail['booking_status']) ?></p>
 <p>Pembayaran: <?= e($payUi[$detail['payment_status']][0] ?? $detail['payment_status']) ?></p>
 
+<?php if ($paymentCandidate): ?>
+<form method="post" action="<?= e(url('actions/pembayaran/validate.php')) ?>" class="rounded-xl bg-surface-container-lowest p-3 space-y-2">
+<?= csrf_field() ?>
+<input type="hidden" name="id" value="<?= (int)$detail['id'] ?>">
+<p class="font-bold text-primary">Validasi pembayaran simulasi</p>
+<p><?= e($paymentCandidate['payment_code']) ?> · <?= e(rupiah((float)$paymentCandidate['amount'])) ?></p>
+<label class="flex items-center gap-2"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya mengonfirmasi pembayaran dummy, bukan transfer uang asli.</label>
+<button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit">Validasi Pembayaran Dummy</button>
+</form>
+<?php elseif ($paymentIssue !== ''): ?><p class="text-sm text-error"><?= e($paymentIssue) ?></p><?php endif; ?>
 <hr class="my-4 border-outline-variant">
 
 <h3 class="font-bold text-primary">
