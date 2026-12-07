@@ -269,7 +269,7 @@ function csrf_field(): string
 
 function csrf_verify(): bool
 {
-    return isset($_POST['csrf'], $_SESSION['csrf'])
+    return is_string($_POST['csrf'] ?? null) && is_string($_SESSION['csrf'] ?? null)
         && hash_equals(
             $_SESSION['csrf'],
             (string) $_POST['csrf']

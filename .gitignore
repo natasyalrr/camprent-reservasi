@@ -14,3 +14,5 @@ test_*.php
 storage/payment-proofs/*
 !storage/payment-proofs/.gitkeep
 !storage/payment-proofs/.htaccess
+
+!uploads/images/.htaccess

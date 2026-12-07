@@ -7,7 +7,11 @@ unset($_SESSION['register_flash']);
 $errors = $flash['errors'] ?? [];
 $info = $flash['info'] ?? null;
 $tab = $flash['tab'] ?? 'masuk';
-$next = safe_next($_GET['next'] ?? null);
+$next = safe_next(is_string($_GET['next'] ?? null) ? $_GET['next'] : null);
+// Kredensial demo hanya boleh digunakan pada instalasi lokal yang diizinkan.
+$demoEnabled = config('db.show_demo_accounts', false) === true
+    && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1','::1'], true)
+    && in_array($_SERVER['SERVER_ADDR'] ?? '', ['127.0.0.1','::1'], true);
 
 if (current_user()) {
     redirect(role_home(current_user()['role']));
@@ -21,9 +25,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($wait > 0) {
             $errors[] = "Terlalu banyak percobaan. Coba lagi dalam {$wait} detik.";
         } else {
-            $email = trim((string) ($_POST['email'] ?? ''));
+            $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+            $defaultDemo = ['admin@demo.test'=>'Admin#2026','staff@demo.test'=>'Staff#2026','user@demo.test'=>'User#2026'];
+            $blockedDemo = !$demoEnabled && isset($defaultDemo[strtolower($email)]) && hash_equals($defaultDemo[strtolower($email)], $password);
             $user  = $email !== '' ? find_user_by_email($email) : null;
-            if ($user && password_verify((string) ($_POST['password'] ?? ''), $user['password_hash'])) {
+            if (!$blockedDemo && $user && password_verify($password, $user['password_hash'])) {
                 login_user($user);
                 redirect($next ?? role_home($user['role']));
             }
@@ -115,6 +122,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 </p>
 </div>
 </div>
+<?php if ($demoEnabled): ?>
 <!-- Quick Demo Accounts Box -->
 <div class="bg-surface-container-low rounded-2xl p-4 shadow-sm flex flex-col gap-3">
 <div class="flex items-center gap-2">
@@ -133,7 +141,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex items-center gap-3 min-w-0">
 <span class="px-2 py-0.5 rounded-full bg-on-primary-fixed-variant text-on-primary text-label-sm font-label-sm shrink-0">Admin</span>
 <div class="flex flex-col min-w-0">
-<span class="font-label-md text-label-md text-on-surface truncate">admin@camprent.id</span>
+<span class="font-label-md text-label-md text-on-surface truncate">admin@demo.test</span>
 <span class="font-body-sm text-[11px] text-on-surface-variant leading-none">Akses Gudang &amp; Inventaris</span>
 </div>
 </div>
@@ -146,7 +154,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex items-center gap-3 min-w-0">
 <span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-label-sm font-label-sm shrink-0">Staff</span>
 <div class="flex flex-col min-w-0">
-<span class="font-label-md text-label-md text-on-surface truncate">staff.basecamp@camprent.id</span>
+<span class="font-label-md text-label-md text-on-surface truncate">staff@demo.test</span>
 <span class="font-body-sm text-[11px] text-on-surface-variant leading-none">Petugas Pick-up &amp; QC Tenda</span>
 </div>
 </div>
@@ -159,7 +167,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex items-center gap-3 min-w-0">
 <span class="px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant text-label-sm font-label-sm shrink-0">User</span>
 <div class="flex flex-col min-w-0">
-<span class="font-label-md text-label-md text-on-surface truncate">ahmad.fauzi@gmail.com</span>
+<span class="font-label-md text-label-md text-on-surface truncate">user@demo.test</span>
 <span class="font-body-sm text-[11px] text-on-surface-variant leading-none">Penyewa Gunung Prau / Rinjani</span>
 </div>
 </div>
@@ -176,6 +184,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
         </p>
 </div>
 </div>
+<?php endif; ?>
 </section>
 <!-- TAB CONTENT 2: DAFTAR -->
 <section class="hidden flex-col gap-5 w-full" id="panel-daftar">
