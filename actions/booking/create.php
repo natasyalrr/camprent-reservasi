@@ -559,6 +559,8 @@ try {
     // Simpan seluruh transaksi.
     $pdo->commit();
 
+    unset($_SESSION['user_cart']);
+
     // Catat permintaan setelah transaksi berhasil.
     $_SESSION['booking_recent_requests'][$requestHash] = [
         'booking_code' => $bookingCode,
