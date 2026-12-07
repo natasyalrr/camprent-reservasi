@@ -172,7 +172,7 @@ Halaman bertugas menampilkan data dan form, sedangkan action menangani validasi,
 | File | Keterangan |
 | --- | --- |
 | `database/camprent_recovery.sql` | Arsip database versi sebelumnya |
-| `database/camprent_final.sql` | Database hasil cleanup untuk demonstrasi UAS (setelah PR database terintegrasi) |
+| `database/camprent_final.sql` | Database hasil cleanup untuk demonstrasi UAS |
 
 Database final mempertahankan contoh reservasi, pickup, pengembalian, pembatalan, deposit, dan klaim kerusakan. Data pengujian yang tidak diperlukan telah dibersihkan, identitas pelanggan disamarkan, dan referensi bukti pembayaran lokal dummy dihapus.
 
