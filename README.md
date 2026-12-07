@@ -141,7 +141,11 @@ camprent-reservasi/
 │   ├── camprent_recovery.sql
 │   └── camprent_final.sql
 ├── docs/
-├── DOKUMENTASI_BACKEND_STAFF_ADMIN.md
+│   ├── BACKEND-USER.md
+│   ├── BACKEND-STAFF-ADMIN.md
+│   ├── DOKUMENTASI.md
+│   ├── PANDUAN-TIM.md
+│   └── PEMBAGIAN-KERJA.md
 └── README.md
 ```
 
@@ -229,7 +233,10 @@ Kontrol tersebut bukan jaminan keamanan menyeluruh. Konfigurasi lokal, backup pr
 
 ## Dokumentasi
 
-- [Dokumentasi Backend Staff & Admin](DOKUMENTASI_BACKEND_STAFF_ADMIN.md)
+- [Backend User](docs/BACKEND-USER.md)
+- [Backend Staff & Admin](docs/BACKEND-STAFF-ADMIN.md)
 - [Dokumentasi Proyek](docs/DOKUMENTASI.md)
+- [Panduan Tim](docs/PANDUAN-TIM.md)
+- [Pembagian Kerja](docs/PEMBAGIAN-KERJA.md)
 
 CampRent dikembangkan untuk kebutuhan pembelajaran dan demonstrasi proyek UAS Pemrograman Web.

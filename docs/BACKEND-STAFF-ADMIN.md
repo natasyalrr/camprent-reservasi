@@ -1,137 +1,19 @@
-# Dokumentasi Backend Staff & Admin — CampRent
+# Dokumentasi Backend Staff & Admin CampRent
 
-Dokumentasi implementasi, integrasi database, pengujian, dan catatan pemeliharaan backend sistem reservasi perlengkapan camping CampRent.
+## 1. Informasi Pengembang
 
-| Informasi | Keterangan |
-| --- | --- |
-| Repository | [camprent-reservasi](https://github.com/natasyalrr/camprent-reservasi) |
-| Penanggung jawab | Ani — Backend Staff & Admin |
-| Branch pekerjaan | `backend/reservasi`, `feat/pickup-handover`, `chore/final-database` |
-| Baseline main terverifikasi | `0698342` (7 Desember 2026) |
-| Lingkup | Backend Staff dan Admin |
-| Teknologi | PHP 8.2, PDO, MariaDB/MySQL, Apache (XAMPP) |
-| Database | `camprent_db` (arsip lokal), `camprent_final` (demo), `camprent_verify` (uji import) |
-| Periode pengujian | 5–7 Desember 2026 |
-| Status | Implementasi utama dan pickup telah masuk main; integrasi lintas role dan hosting masih memerlukan verifikasi |
-
-## 1. Tujuan dan lingkup pekerjaan
+- Pengembang: Ani
+- Jobdesk: Backend Staff dan Admin
+- Teknologi: PHP Native, PDO, MySQL/MariaDB (PHP 8.2, XAMPP)
+- Branch: `backend/reservasi`, `feat/pickup-handover`, `chore/final-database`
+- Periode pengujian: 5–7 Desember 2026
+- Baseline main saat pengujian terakhir: `0698342`
 
 Backend Staff dan Admin menghubungkan halaman pengelolaan operasional dengan database melalui PDO, menggantikan data dummy pada fitur yang telah diintegrasikan, memvalidasi transaksi, serta mencatat aktivitas penting dalam audit log. Lingkup pekerjaan mencakup dashboard, reservasi, pickup dan serah terima, pembatalan, pengembalian, inventaris, artikel, laporan, manajemen akun, dan audit log. Integrasi dengan keranjang, checkout, serta katalog publik bagian User memerlukan koordinasi dengan anggota tim terkait.
 
-## 2. Persiapan lingkungan lokal
+Panduan instalasi: [README](../README.md). Panduan integrasi User: [BACKEND-USER.md](BACKEND-USER.md).
 
-1. Siapkan XAMPP dengan Apache dan MariaDB/MySQL serta PHP 8.2.
-2. Clone repository jika belum tersedia. Untuk menjalankan versi terintegrasi, gunakan:
-
-   ```bash
-   git clone https://github.com/natasyalrr/camprent-reservasi.git
-   cd camprent-reservasi
-   git switch main
-   ```
-
-3. Letakkan proyek pada document root Apache (misalnya `D:\xampp\htdocs\pemweb\uascamp\camprent-reservasi`).
-4. Buat database lokal kosong dan impor `database/camprent_final.sql` setelah file tersebut tersedia di main, atau gunakan SQL final yang dibagikan privat oleh tim. `database/camprent_recovery.sql` merupakan versi sebelumnya, bukan dump kedua yang perlu diimpor bersamaan. Jangan mengimpor arsip pengujian ke database produksi.
-5. Salin `config/database.example.php` menjadi `config/database.local.php`, lalu sesuaikan koneksi dengan lingkungan lokal. Jangan commit kredensial lokal.
-6. Pastikan ekstensi PDO MySQL, mbstring, dan fileinfo tersedia, serta folder `uploads/images/` dapat ditulis oleh PHP. Pertahankan aturan keamanan `uploads/.htaccess`.
-7. Jalankan Apache dan MySQL, kemudian akses `http://localhost/pemweb/uascamp/camprent-reservasi/` atau URL yang sesuai dengan lokasi instalasi.
-8. Login menggunakan akun Staff atau Admin yang tersedia pada database lokal. Gunakan akun demo pada README untuk lingkungan lokal atau akses penilaian terkendali; jangan membuka akses Staff/Admin dengan password demo yang diketahui publik.
-
-## 3. Pembagian hak akses
-
-| Fitur | Staff | Admin | User |
-| --- | --- | --- | --- |
-| Dashboard operasional | Ya | Ya | Tidak |
-| Reservasi, pickup, pembatalan, pengembalian | Ya | Ya | Tidak melalui endpoint Staff |
-| Inventaris dan kategori | Ya | Ya | Tidak |
-| Pengelolaan artikel | Ya | Ya | Tidak |
-| Laporan operasional | Ya | Ya | Tidak |
-| Penyelesaian kompensasi berbayar | Ya | Ya | Tidak |
-| Penghapusan kewajiban kompensasi (waived) | Tidak | Ya | Tidak |
-| Manajemen akun | Tidak | Ya | Tidak |
-| Audit log dan ekspor akun/audit | Tidak | Ya | Tidak |
-
-Hak akses di atas menggambarkan rancangan backend yang diimplementasikan. Pengujian seluruh kombinasi role dan endpoint belum dilakukan secara menyeluruh.
-
-## 4. Fitur dan alur kerja
-
-### 4.1 Dashboard
-
-- Menampilkan statistik reservasi, transaksi, antrean, dan kondisi stok berdasarkan database.
-- Menampilkan grafik aktivitas 14 hari dan ringkasan operasional.
-- Perbaikan query agregasi dan tata letak grafik telah dilakukan; hasil visual akhir perlu dikonfirmasi ulang.
-
-### 4.2 Reservasi
-
-- Menampilkan daftar reservasi, pencarian, filter, detail, dan pagination.
-- Konfirmasi reservasi memeriksa kebutuhan stok, termasuk komponen paket, serta menggunakan transaksi dan penguncian data untuk mengurangi risiko konflik stok.
-- Penolakan reservasi memerlukan alasan sesuai aturan backend.
-- Keputusan dicatat dalam audit log. Skenario stok tidak cukup, penolakan, dan pengulangan aksi belum seluruhnya diuji.
-
-### 4.3 Pickup dan serah terima
-
-- Konfirmasi reservasi membuat kode pickup unik apabila record pengambilan belum tersedia. Pembuatan kode tidak berarti barang telah diserahkan.
-- Staff/Admin dapat membuat kode untuk reservasi lama yang memenuhi syarat, atau memproses serah terima melalui `actions/reservasi/handover.php`.
-- Serah terima mensyaratkan reservasi `confirmed`, pembayaran `paid`, tidak ada pembatalan aktif (`pending` atau `approved`), kode sesuai, checklist dikonfirmasi, serta tanggal server berada dalam periode sewa.
-- Backend menggunakan transaksi, penguncian baris booking dan record terkait, serta pemeriksaan ulang status untuk menolak aksi ganda. Review pembatalan mengikuti urutan penguncian booking terlebih dahulu.
-- Setelah serah terima berhasil, `pickup_records.pickup_status` berubah menjadi `handed_over`, waktu dan petugas tercatat, dan `bookings.booking_status` berubah menjadi `rented`. Audit mencatat pembuatan kode dan serah terima. Reservasi kemudian dapat diproses pada modul pengembalian.
-- Stok fisik tidak dikurangi pada handover; pemeriksaan kebutuhan stok dilakukan saat konfirmasi reservasi. Pengujian konkurensi dan pemeriksaan ulang ketersediaan fisik saat handover belum dilakukan.
-- Tampilan kartu pickup User dan alur checkout hingga handover lintas role belum diverifikasi menyeluruh bersama tim User.
-
-### 4.4 Pembatalan dan refund
-
-- Menampilkan pengajuan pembatalan dan mendukung keputusan persetujuan atau penolakan.
-- Penolakan memerlukan alasan. Nilai refund divalidasi terhadap pembayaran yang tercatat.
-- Status refund dibedakan dari status keputusan pembatalan. `pending` tidak berarti uang telah ditransfer.
-- Tidak ada integrasi transfer otomatis; kebijakan penalti dan penyelesaian refund pending perlu disepakati lebih lanjut.
-
-### 4.5 Pengembalian dan klaim kerusakan
-
-- Memproses pengembalian barang, kondisi barang, kerusakan, serta perubahan status reservasi.
-- Menghitung potongan deposit dan pengembalian deposit sesuai skenario pengembalian.
-- Mencatat konfirmasi pengembalian dana secara manual ketika diperlukan.
-- Memperbarui stok tidak layak sewa dan mencatat klaim kerusakan.
-- Kompensasi dapat diselesaikan sebagai `paid` atau, khusus Admin, `waived`. Nilai `replacement_amount` pada implementasi pengembalian digunakan untuk kewajiban kompensasi tambahan setelah alokasi deposit; semantik ini perlu diselaraskan dengan bagian lain.
-
-### 4.6 Inventaris alat dan kategori
-
-- Tambah, ubah, penghapusan/penonaktifan alat, pengelolaan kategori, pencarian, filter, serta stok per basecamp.
-- Stok layak sewa dihitung dari total unit dikurangi unit tidak layak. Nilai stok tidak layak tidak boleh melebihi total stok.
-- Mendukung checklist serah terima serta upload foto JPEG, PNG, dan WEBP maksimal 2 MiB (2.097.152 byte).
-- Foto disimpan dalam `uploads/images/` menggunakan nama unik; path disimpan pada `equipment.image_path`.
-- Placeholder digunakan jika foto kosong atau gagal dimuat.
-- Edit alat mempertahankan spesifikasi lama ketika field berat, kapasitas, ketahanan cuaca, dimensi, dan material tidak dikirim oleh form.
-- Pengujian CRUD kategori, tampilan foto bawaan, dan regresi spesifikasi lama masih perlu konfirmasi akhir.
-
-### 4.7 Artikel
-
-- Tambah, ubah, hapus, simpan draft, publikasi, pencarian, dan filter status artikel.
-- Aktivitas pembuatan, perubahan, dan penghapusan tercatat pada audit log.
-- Artikel publik telah diintegrasikan melalui `includes/artikel_publik.php`, `user/artikel.php`, dan `user/artikel-detail.php`. Pengujian publikasi, draft, penghapusan, dan akses detail yang tidak tersedia dilaporkan lulus. Kelengkapan kategori, rich text, pin, dan jumlah pembaca belum dipastikan.
-
-### 4.8 Manajemen akun
-
-- Admin dapat melihat, mencari, memfilter, membuat akun, mengubah role, serta mengaktifkan atau menonaktifkan akun pengguna.
-- Email divalidasi dan dicek duplikasinya melalui backend serta UNIQUE index database.
-- Password akun baru disimpan menggunakan `password_hash()`; validasi panjang dan kompleksitas diterapkan.
-- Admin tidak boleh mengubah role atau menonaktifkan akun sendiri. Perlindungan admin aktif diterapkan pada proses pengelolaan akun.
-- Akun nonaktif ditolak pada pengujian login. Fitur reset password melalui email, OTP, dan autentikasi dua faktor belum menjadi cakupan implementasi ini.
-
-### 4.9 Audit log
-
-- Menampilkan pelaku, waktu, jenis aktivitas, entitas, nilai lama/baru, dan alamat IP yang tercatat.
-- Menyediakan pencarian, filter aktivitas, pengguna, tanggal, detail perubahan, dan ekspor CSV.
-- Akses dibatasi untuk Admin. Tidak menyediakan fungsi edit/hapus log pada halaman ini.
-- Password tidak dimasukkan dalam log pembuatan akun. Audit log merupakan riwayat aktivitas aplikasi, bukan jaminan log yang kebal perubahan di tingkat database.
-
-### 4.10 Laporan dan ekspor
-
-- Ringkasan, grafik, laporan reservasi, pembatalan, stok, dan filter periode/basecamp.
-- Ekspor CSV harian, reservasi, pembatalan, stok, pengembalian, data mentah, akun, dan audit.
-- Ekspor akun serta audit khusus Admin.
-- Cetak laporan melalui halaman print dan dialog cetak browser (Save as PDF), bukan generator PDF server-side.
-- CSV data mentah dapat diakses melalui endpoint `type=raw`; keberadaan tombol khusus di UI belum dikonfirmasi.
-
-## 5. Struktur file dan endpoint
+## 2. Modul Backend
 
 | Halaman / modul | File |
 | --- | --- |
@@ -172,7 +54,122 @@ File pendukung utama:
 
 Contoh ekspor data mentah: `actions/laporan/export.php?type=raw`. Parameter tipe yang tersedia: `harian`, `reservasi`, `pembatalan`, `stok`, `pengembalian`, `raw`, `akun`, `audit`. Akses tetap memerlukan sesi dan role yang sesuai.
 
-## 6. Integrasi database
+### Hak akses
+
+| Fitur | Staff | Admin | User |
+| --- | --- | --- | --- |
+| Dashboard operasional | Ya | Ya | Tidak |
+| Reservasi, pickup, pembatalan, pengembalian | Ya | Ya | Tidak melalui endpoint Staff |
+| Inventaris dan kategori | Ya | Ya | Tidak |
+| Pengelolaan artikel | Ya | Ya | Tidak |
+| Laporan operasional | Ya | Ya | Tidak |
+| Penyelesaian kompensasi berbayar | Ya | Ya | Tidak |
+| Penghapusan kewajiban kompensasi (waived) | Tidak | Ya | Tidak |
+| Manajemen akun | Tidak | Ya | Tidak |
+| Audit log dan ekspor akun/audit | Tidak | Ya | Tidak |
+
+Hak akses di atas menggambarkan rancangan backend yang diimplementasikan. Pengujian seluruh kombinasi role dan endpoint belum dilakukan secara menyeluruh.
+
+## 3. Integrasi Dashboard dan Reservasi
+
+### Dashboard
+
+- Menampilkan statistik reservasi, transaksi, antrean, dan kondisi stok berdasarkan database.
+- Menampilkan grafik aktivitas 14 hari dan ringkasan operasional.
+- Perbaikan query agregasi dan tata letak grafik telah dilakukan; hasil visual akhir perlu dikonfirmasi ulang.
+
+### Reservasi
+
+- Menampilkan daftar reservasi, pencarian, filter, detail, dan pagination.
+- Konfirmasi reservasi memeriksa kebutuhan stok, termasuk komponen paket, serta menggunakan transaksi dan penguncian data untuk mengurangi risiko konflik stok.
+- Penolakan reservasi memerlukan alasan sesuai aturan backend.
+- Keputusan dicatat dalam audit log. Skenario stok tidak cukup, penolakan, dan pengulangan aksi belum seluruhnya diuji.
+
+Endpoint keputusan reservasi: `POST actions/reservasi/confirm.php`. Parameter: `csrf`, `id`, `decision` (`confirm` atau `reject`), dan `note` (wajib untuk penolakan). Validasi stok dan status dilakukan di server.
+
+## 4. Integrasi Pickup dan Serah Terima
+
+### Pickup dan serah terima
+
+- Konfirmasi reservasi membuat kode pickup unik apabila record pengambilan belum tersedia. Pembuatan kode tidak berarti barang telah diserahkan.
+- Staff/Admin dapat membuat kode untuk reservasi lama yang memenuhi syarat, atau memproses serah terima melalui `actions/reservasi/handover.php`.
+- Serah terima mensyaratkan reservasi `confirmed`, pembayaran `paid`, tidak ada pembatalan aktif (`pending` atau `approved`), kode sesuai, checklist dikonfirmasi, serta tanggal server berada dalam periode sewa.
+- Backend menggunakan transaksi, penguncian baris booking dan record terkait, serta pemeriksaan ulang status untuk menolak aksi ganda. Review pembatalan mengikuti urutan penguncian booking terlebih dahulu.
+- Setelah serah terima berhasil, `pickup_records.pickup_status` berubah menjadi `handed_over`, waktu dan petugas tercatat, dan `bookings.booking_status` berubah menjadi `rented`. Audit mencatat pembuatan kode dan serah terima. Reservasi kemudian dapat diproses pada modul pengembalian.
+- Stok fisik tidak dikurangi pada handover; pemeriksaan kebutuhan stok dilakukan saat konfirmasi reservasi. Pengujian konkurensi dan pemeriksaan ulang ketersediaan fisik saat handover belum dilakukan.
+- Tampilan kartu pickup User dan alur checkout hingga handover lintas role belum diverifikasi menyeluruh bersama tim User.
+
+**Batas integrasi dengan User:** `pickup_verify_code($bookingCode)` pada `includes/pickup.php` memeriksa kode booking dan kelayakan User. Verifikasi tersebut tidak sama dengan kode pickup yang diperiksa Staff saat serah terima dan tidak mengubah status booking. Perubahan status dilakukan melalui endpoint Staff. Alur kartu User hingga handover perlu diuji bersama.
+
+## 5. Integrasi Pembatalan dan Pengembalian
+
+### Pembatalan dan refund
+
+- Menampilkan pengajuan pembatalan dan mendukung keputusan persetujuan atau penolakan.
+- Penolakan memerlukan alasan. Nilai refund divalidasi terhadap pembayaran yang tercatat.
+- Status refund dibedakan dari status keputusan pembatalan. `pending` tidak berarti uang telah ditransfer.
+- Tidak ada integrasi transfer otomatis; kebijakan penalti dan penyelesaian refund pending perlu disepakati lebih lanjut.
+
+### Pengembalian dan klaim kerusakan
+
+- Memproses pengembalian barang, kondisi barang, kerusakan, serta perubahan status reservasi.
+- Menghitung potongan deposit dan pengembalian deposit sesuai skenario pengembalian.
+- Mencatat konfirmasi pengembalian dana secara manual ketika diperlukan.
+- Memperbarui stok tidak layak sewa dan mencatat klaim kerusakan.
+- Kompensasi dapat diselesaikan sebagai `paid` atau, khusus Admin, `waived`. Nilai `replacement_amount` pada implementasi pengembalian digunakan untuk kewajiban kompensasi tambahan setelah alokasi deposit; semantik ini perlu diselaraskan dengan bagian lain.
+
+## 6. Integrasi Inventaris dan Artikel
+
+### Inventaris alat dan kategori
+
+- Tambah, ubah, penghapusan/penonaktifan alat, pengelolaan kategori, pencarian, filter, serta stok per basecamp.
+- Stok layak sewa dihitung dari total unit dikurangi unit tidak layak. Nilai stok tidak layak tidak boleh melebihi total stok.
+- Mendukung checklist serah terima serta upload foto JPEG, PNG, dan WEBP maksimal 2 MiB (2.097.152 byte).
+- Foto disimpan dalam `uploads/images/` menggunakan nama unik; path disimpan pada `equipment.image_path`.
+- Placeholder digunakan jika foto kosong atau gagal dimuat.
+- Edit alat mempertahankan spesifikasi lama ketika field berat, kapasitas, ketahanan cuaca, dimensi, dan material tidak dikirim oleh form.
+- Pengujian CRUD kategori, tampilan foto bawaan, dan regresi spesifikasi lama masih perlu konfirmasi akhir.
+
+### Artikel
+
+- Tambah, ubah, hapus, simpan draft, publikasi, pencarian, dan filter status artikel.
+- Aktivitas pembuatan, perubahan, dan penghapusan tercatat pada audit log.
+- Artikel publik telah diintegrasikan melalui `includes/artikel_publik.php`, `user/artikel.php`, dan `user/artikel-detail.php`. Pengujian publikasi, draft, penghapusan, dan akses detail yang tidak tersedia dilaporkan lulus. Kelengkapan kategori, rich text, pin, dan jumlah pembaca belum dipastikan.
+
+## 7. Integrasi Akun, Audit Log dan Laporan
+
+### Manajemen akun
+
+- Admin dapat melihat, mencari, memfilter, membuat akun, mengubah role, serta mengaktifkan atau menonaktifkan akun pengguna.
+- Email divalidasi dan dicek duplikasinya melalui backend serta UNIQUE index database.
+- Password akun baru disimpan menggunakan `password_hash()`; validasi panjang dan kompleksitas diterapkan.
+- Admin tidak boleh mengubah role atau menonaktifkan akun sendiri. Perlindungan admin aktif diterapkan pada proses pengelolaan akun.
+- Akun nonaktif ditolak pada pengujian login. Fitur reset password melalui email, OTP, dan autentikasi dua faktor belum menjadi cakupan implementasi ini.
+
+### Audit log
+
+- Menampilkan pelaku, waktu, jenis aktivitas, entitas, nilai lama/baru, dan alamat IP yang tercatat.
+- Menyediakan pencarian, filter aktivitas, pengguna, tanggal, detail perubahan, dan ekspor CSV.
+- Akses dibatasi untuk Admin. Tidak menyediakan fungsi edit/hapus log pada halaman ini.
+- Password tidak dimasukkan dalam log pembuatan akun. Audit log merupakan riwayat aktivitas aplikasi, bukan jaminan log yang kebal perubahan di tingkat database.
+
+### Laporan dan ekspor
+
+- Ringkasan, grafik, laporan reservasi, pembatalan, stok, dan filter periode/basecamp.
+- Ekspor CSV harian, reservasi, pembatalan, stok, pengembalian, data mentah, akun, dan audit.
+- Ekspor akun serta audit khusus Admin.
+- Cetak laporan melalui halaman print dan dialog cetak browser (Save as PDF), bukan generator PDF server-side.
+- CSV data mentah dapat diakses melalui endpoint `type=raw`; keberadaan tombol khusus di UI belum dikonfirmasi.
+
+Contoh endpoint laporan (akses sesuai role):
+
+```text
+GET actions/laporan/export.php?type=reservasi
+GET actions/laporan/export.php?type=raw
+GET actions/laporan/export.php?type=audit
+```
+
+## 8. Integrasi Database
 
 | Modul | Tabel terkait |
 | --- | --- |
@@ -188,7 +185,7 @@ Contoh ekspor data mentah: `actions/laporan/export.php?type=raw`. Parameter tipe
 
 Alur perubahan data: permintaan form → pemeriksaan sesi/role dan CSRF → validasi input → operasi PDO → transaksi dan audit bila diterapkan → commit atau rollback → flash message dan redirect.
 
-## 7. Keamanan dan validasi
+## 9. Keamanan Backend
 
 - Pemeriksaan sesi dan role Staff/Admin, termasuk pemeriksaan status aktif pada endpoint yang menggunakan `remaining_role()`.
 - Validasi metode POST dan token CSRF pada aksi perubahan data yang ditinjau.
@@ -203,7 +200,7 @@ Alur perubahan data: permintaan form → pemeriksaan sesi/role dan CSRF → vali
 
 Catatan: daftar ini mendokumentasikan kontrol yang diterapkan, bukan hasil penetration test atau jaminan keamanan menyeluruh.
 
-## 8. Hasil final testing
+## 10. Pengujian Backend
 
 Pengujian dilakukan pada lingkungan lokal dengan data simulasi. Hasil berikut berasal dari laporan penguji, output terminal, dan query phpMyAdmin yang telah diperiksa selama pengembangan.
 
@@ -229,7 +226,7 @@ Pengujian dilakukan pada lingkungan lokal dengan data simulasi. Hasil berikut be
 
 **Rekap FT-09 sampai FT-13: 74/74 pengujian lulus.** Angka tersebut tidak mewakili semua pengujian proyek; skenario yang belum diuji tidak dihitung sebagai lulus.
 
-### 8.1 Pengujian tambahan setelah implementasi utama
+### 10.1 Pengujian tambahan setelah implementasi utama
 
 | Pengujian | Hasil yang dilaporkan | Batasan |
 | --- | --- | --- |
@@ -255,7 +252,7 @@ Pengujian dilakukan pada lingkungan lokal dengan data simulasi. Hasil berikut be
 
 Bukti utama: booking simulasi ID 15 dikonfirmasi, menghasilkan pickup pending, menolak kode salah dan checklist kosong, berhasil berubah menjadi rented setelah serah terima, kemudian completed setelah pengembalian barang lengkap. Stok tidak layak tidak bertambah pada pengembalian kondisi prima. Pengujian negatif mencakup reservasi selesai, pembayaran belum lunas, pembatalan aktif, checklist kosong, pembuatan kode berulang dan tanggal di luar periode. Regresi pembatalan mencakup persetujuan, penolakan, dan penolakan aksi berulang. Tidak mencakup uji konkurensi, refund berbayar end-to-end, atau UI User lengkap.
 
-### 8.2 Bukti pemeriksaan database (snapshot pengujian lokal sebelum cleanup)
+### 10.2 Bukti pemeriksaan database (snapshot pengujian lokal sebelum cleanup)
 
 - Reservasi: 11 baris — 1 pending, 2 confirmed, 1 rented, 2 cancelled, 5 completed.
 - Konsistensi stok: 0 baris dengan stok negatif atau unit tidak layak melebihi total.
@@ -268,7 +265,7 @@ Bukti utama: booking simulasi ID 15 dikonfirmasi, menghasilkan pickup pending, m
 
 Angka nominal tersebut merupakan data simulasi dan status pencatatan aplikasi, bukan bukti transfer dana nyata.
 
-### 8.3 Query verifikasi yang dapat digunakan ulang
+### 10.3 Query verifikasi yang dapat digunakan ulang
 
 ```sql
 SELECT booking_status, COUNT(*) AS jumlah
@@ -294,7 +291,7 @@ FROM audit_logs GROUP BY action ORDER BY action;
 
 Query bersifat read-only. Query khusus alat testing dapat menghasilkan 0 baris setelah data simulasi dibersihkan.
 
-### 8.4 Finalisasi database (7 Desember 2026)
+### 10.4 Finalisasi database (7 Desember 2026)
 
 Database asli dipertahankan. Cleanup dilakukan pada salinan `camprent_final` dengan persetujuan tim, tanpa penambahan record atau perubahan skema. SQL final diuji impor ke `camprent_verify`.
 
@@ -338,52 +335,7 @@ Pembersihan mencakup dua reservasi pengujian PR12 beserta relasinya, satu tenda 
 
 Catatan: booking lama ID 1, 3, dan 4 berstatus paid tanpa record payments; ID 2 berstatus pending tanpa record payments. ID 5–6 unpaid juga belum mempunyai record pembayaran. Tidak dibuat pembayaran fiktif tambahan. Booking ID 3 memiliki pickup pending tetapi tanggal sewa sudah lewat dan pemilik nonaktif; booking ID 14 memiliki pembatalan aktif sehingga tidak layak untuk handover. Gunakan transaksi baru melalui aplikasi pada pengujian bersama di database uji, bukan pada dump final. Mysqlcheck tidak membuktikan seluruh aturan bisnis atau keamanan aplikasi.
 
-## 9. Perbaikan bug yang dilakukan
-
-| Masalah | Perbaikan / hasil |
-| --- | --- |
-| Grafik dashboard tersusun vertikal | Grid 14 kolom dibuat eksplisit; retest tampilan diperlukan |
-| Form pengembalian belum mengirim konfirmasi refund | Menambahkan input `refund_confirmed` sesuai validasi backend; transaksi utama berhasil diuji |
-| Label stok tidak jelas | Memisahkan label total stok dan tidak layak sewa |
-| Foto kosong menggunakan gambar tenda default | Menggunakan placeholder netral dan fallback untuk gambar gagal dimuat |
-| Upload PNG melebihi 2 MiB | Validasi berhasil menolak; uji JPG kecil berhasil menyimpan file dan path |
-| File gambar upload gagal diakses | Menghapus sintaks PowerShell yang keliru di `.htaccess` tanpa menghapus aturan keamanan |
-| Edit alat berisiko mengosongkan spesifikasi | Mempertahankan nilai lama ketika field tidak dikirim; retest regresi diperlukan |
-| Email duplikat sempat dilaporkan gagal | Verifikasi UNIQUE index dan validasi backend; uji ulang notifikasi berhasil |
-| Debug upload sementara | Dihapus; pemeriksaan terakhir tidak menemukan marker debug |
-| Belum ada aksi pickup Staff | Endpoint handover, kode unik, checklist, validasi periode sewa, serta transisi rented ditambahkan |
-| Potensi konflik urutan lock pembatalan dan pickup | Penguncian booking terlebih dahulu pada review pembatalan |
-| Bukti pembayaran dapat diakses tanpa kontrol yang tepat | Penyimpanan privat dan akses berdasarkan sesi, role, serta kepemilikan |
-| Path gambar trekking pole tidak tersedia | Aset `assets/images/trekking-pole.jpg` ditambahkan dan telah masuk main |
-
-### Riwayat integrasi Git
-
-| Perubahan | Bukti integrasi |
-| --- | --- |
-| Backend utama Staff/Admin | PR #9; merge `3e2f7c3` |
-| Pickup dan serah terima | Commit `9ce9716`, branch `feat/pickup-handover` |
-| Aset trekking pole | Commit `db74156`, branch `chore/final-database` |
-| Baseline main setelah pickup dan aset | `0698342`; fast-forward berhasil dan working tree clean |
-| Dokumentasi final | `docs/final-documentation`; review dan PR masih diperlukan |
-
-Status PR SQL final dan publikasi hosting belum dikonfirmasi dalam bukti Git terakhir.
-
-## 10. Keterbatasan dan tindak lanjut
-
-- [ ] Verifikasi end-to-end User → keranjang → checkout → konfirmasi Staff → pickup → pengembalian dengan tim User pada database uji. Pengujian pickup Staff lokal telah lulus, tetapi bukan bukti seluruh alur User.
-- [ ] Uji sisa skenario reservasi: stok tidak cukup, penolakan, dan aksi berulang.
-- [ ] Uji skenario pengembalian barang hilang, penolakan waiver oleh Staff, serta aksi berulang.
-- [ ] Konfirmasi grafik dashboard, CRUD kategori, hasil visual foto upload, path foto bawaan, dan preservasi spesifikasi alat lama.
-- [ ] Koordinasikan kebijakan refund pending, penalti, serta semantik kompensasi dengan tim.
-- [ ] Lengkapi pengujian keamanan akses lintas role dan integrasi katalog publik.
-- [ ] Verifikasi isi audit log dan teks bebas sebelum publikasi SQL, login akun demo pada database final, serta pembatasan akses Staff/Admin saat hosting.
-- [ ] Koordinasikan record pembayaran lama dan jadwal pickup dengan tim User.
-- [ ] Uji konkurensi dan regresi refund berbayar serta periksa kebutuhan validasi stok fisik saat handover.
-- [ ] Review dokumentasi akhir sebelum staging, commit, push, dan PR.
-
-Tidak semua keterbatasan di atas merupakan bug yang telah terbukti; sebagian merupakan skenario yang belum terverifikasi atau fitur di luar lingkup backend Staff/Admin.
-
-## 11. Prosedur pemeriksaan sebelum commit
+### 10.5 Pemeriksaan ulang
 
 Contoh pemeriksaan syntax pada PowerShell dari root proyek:
 
@@ -411,7 +363,52 @@ Pemeriksaan Git:
 
 Pastikan `config/database.local.php`, gambar testing, dump database lokal yang belum disanitasi, file layout sementara User, dan kode debugging tidak ikut di-stage. Gunakan staging berdasarkan nama file yang sudah direview, bukan `git add .` tanpa pemeriksaan. Push hanya ke branch pekerjaan setelah commit disetujui; PR ke `main` dilakukan sesuai koordinasi tim, bukan push langsung ke main.
 
-## 12. Kesimpulan
+## 11. Catatan Integrasi
+
+- [ ] Verifikasi end-to-end User → keranjang → checkout → konfirmasi Staff → pickup → pengembalian dengan tim User pada database uji. Pengujian pickup Staff lokal telah lulus, tetapi bukan bukti seluruh alur User.
+- [ ] Uji sisa skenario reservasi: stok tidak cukup, penolakan, dan aksi berulang.
+- [ ] Uji skenario pengembalian barang hilang, penolakan waiver oleh Staff, serta aksi berulang.
+- [ ] Konfirmasi grafik dashboard, CRUD kategori, hasil visual foto upload, path foto bawaan, dan preservasi spesifikasi alat lama.
+- [ ] Koordinasikan kebijakan refund pending, penalti, serta semantik kompensasi dengan tim.
+- [ ] Lengkapi pengujian keamanan akses lintas role dan integrasi katalog publik.
+- [ ] Verifikasi isi audit log dan teks bebas sebelum publikasi SQL, login akun demo pada database final, serta pembatasan akses Staff/Admin saat hosting.
+- [ ] Koordinasikan record pembayaran lama dan jadwal pickup dengan tim User.
+- [ ] Uji konkurensi dan regresi refund berbayar serta periksa kebutuhan validasi stok fisik saat handover.
+- [ ] Review dokumentasi akhir sebelum merge PR.
+
+Tidak semua keterbatasan di atas merupakan bug yang telah terbukti; sebagian merupakan skenario yang belum terverifikasi atau fitur di luar lingkup backend Staff/Admin.
+
+### Perbaikan dan riwayat integrasi
+
+| Masalah | Perbaikan / hasil |
+| --- | --- |
+| Grafik dashboard tersusun vertikal | Grid 14 kolom dibuat eksplisit; retest tampilan diperlukan |
+| Form pengembalian belum mengirim konfirmasi refund | Menambahkan input `refund_confirmed` sesuai validasi backend; transaksi utama berhasil diuji |
+| Label stok tidak jelas | Memisahkan label total stok dan tidak layak sewa |
+| Foto kosong menggunakan gambar tenda default | Menggunakan placeholder netral dan fallback untuk gambar gagal dimuat |
+| Upload PNG melebihi 2 MiB | Validasi berhasil menolak; uji JPG kecil berhasil menyimpan file dan path |
+| File gambar upload gagal diakses | Menghapus sintaks PowerShell yang keliru di `.htaccess` tanpa menghapus aturan keamanan |
+| Edit alat berisiko mengosongkan spesifikasi | Mempertahankan nilai lama ketika field tidak dikirim; retest regresi diperlukan |
+| Email duplikat sempat dilaporkan gagal | Verifikasi UNIQUE index dan validasi backend; uji ulang notifikasi berhasil |
+| Debug upload sementara | Dihapus; pemeriksaan terakhir tidak menemukan marker debug |
+| Belum ada aksi pickup Staff | Endpoint handover, kode unik, checklist, validasi periode sewa, serta transisi rented ditambahkan |
+| Potensi konflik urutan lock pembatalan dan pickup | Penguncian booking terlebih dahulu pada review pembatalan |
+| Bukti pembayaran dapat diakses tanpa kontrol yang tepat | Penyimpanan privat dan akses berdasarkan sesi, role, serta kepemilikan |
+| Path gambar trekking pole tidak tersedia | Aset `assets/images/trekking-pole.jpg` ditambahkan dan telah masuk main |
+
+#### Riwayat integrasi Git
+
+| Perubahan | Bukti integrasi |
+| --- | --- |
+| Backend utama Staff/Admin | PR #9; merge `3e2f7c3` |
+| Pickup dan serah terima | Commit `9ce9716`, branch `feat/pickup-handover` |
+| Aset trekking pole | Commit `db74156`, branch `chore/final-database` |
+| Baseline main setelah pickup dan aset | `0698342`; fast-forward berhasil dan working tree clean |
+| Dokumentasi final | `docs/final-documentation`; review dan PR masih diperlukan |
+
+Status PR SQL final dan publikasi hosting belum dikonfirmasi dalam bukti Git terakhir.
+
+### Ringkasan
 
 Backend Staff dan Admin CampRent telah mengintegrasikan fungsi operasional utama dengan PDO dan database, termasuk pickup dan serah terima. Implementasi utama, pickup, dan aset trekking pole telah tersedia pada main berdasarkan hasil pull `0698342`. FT-09 hingga FT-13 mencatat 74/74 hasil lulus pada pengujian awal, sedangkan FT-17 mencatat 37/37 hasil lulus pada pengujian pickup lokal. Angka ini tidak mewakili seluruh skenario aplikasi.
 
