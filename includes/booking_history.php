@@ -148,7 +148,7 @@ function history_bookings(
 
 /**
  * Mengambil detail reservasi beserta barang,
- * pembayaran, pembatalan, dan deposit.
+ * pembayaran, pembatalan, deposit, pengembalian, dan klaim ganti rugi.
  *
  * Reservasi milik pengguna lain tidak dapat diakses.
  */
@@ -242,6 +242,31 @@ function history_booking_detail(
     $stmt->execute([$bookingId]);
 
     $booking['deposits'] = $stmt->fetchAll();
+
+    // Hasil pengembalian hanya untuk reservasi milik akun aktif.
+    $stmt = $pdo->prepare("
+        SELECT r.id, r.returned_at, r.return_status
+        FROM returns r
+        INNER JOIN bookings b ON b.id = r.booking_id
+        WHERE r.booking_id = ? AND b.user_id = ?
+    ");
+    $stmt->execute([$bookingId, (int) $booking['user_id']]);
+    $booking['return'] = $stmt->fetch() ?: null;
+
+    // Nominal replacement_amount adalah sisa klaim setelah potongan deposit.
+    $stmt = $pdo->prepare("
+        SELECT d.damage_type, d.quantity, d.description,
+               d.replacement_amount, d.compensation_status, d.resolved_at,
+               e.name AS equipment_name
+        FROM damage_reports d
+        INNER JOIN returns r ON r.id = d.return_id
+        INNER JOIN bookings b ON b.id = r.booking_id
+        INNER JOIN equipment e ON e.id = d.equipment_id
+        WHERE r.booking_id = ? AND b.user_id = ?
+        ORDER BY d.id ASC
+    ");
+    $stmt->execute([$bookingId, (int) $booking['user_id']]);
+    $booking['damage_reports'] = $stmt->fetchAll();
 
     return $booking;
 }
