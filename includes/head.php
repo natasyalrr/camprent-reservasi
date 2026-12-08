@@ -15,6 +15,6 @@ if (empty($noTheme)) { $bodyClass .= ' camp-bg'; } // latar bertema gunung (liha
 <!-- Tailwind via CDN (tanpa build step). Token warna/spasi/font ada di assets/js/tailwind-config.js -->
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="<?= asset('js/tailwind-config.js') ?>"></script>
-<link rel="stylesheet" href="<?= asset('css/app.css') ?>"/>
+<link rel="stylesheet" href="<?= asset('css/app.css') ?>?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>"/>
 </head>
 <body class="<?= e($bodyClass) ?>">
