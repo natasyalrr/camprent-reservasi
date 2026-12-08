@@ -52,7 +52,7 @@ require __DIR__ . '/../includes/layout_user_top.php'; uf_header($pageTitle); ?>
   </nav>
   <section class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm space-y-3">
   <?php if ($method === 'transfer'): ?>
-    <h2 class="font-bold text-primary">Transfer Bank (Virtual Account Dummy)</h2>
+    <h2 class="font-bold text-primary">Transfer Bank (Virtual Account)</h2>
     <div class="bg-surface-container-low rounded-xl p-3 space-y-1">
       <p class="text-sm">Bank</p><p class="font-bold">Bank CampRent (Sandbox)</p>
       <p class="text-sm">Nomor Virtual Account</p><p class="font-mono font-bold select-all"><?= e($va) ?></p>
@@ -61,11 +61,11 @@ require __DIR__ . '/../includes/layout_user_top.php'; uf_header($pageTitle); ?>
     </div>
     <ol class="list-decimal pl-5 text-sm space-y-1">
       <li>Gunakan nomor dan nominal di atas sebagai ilustrasi transfer.</li>
-      <li>Centang konfirmasi simulasi di bawah.</li>
+      <li>Centang konfirmasi di bawah.</li>
       <li>Kirim konfirmasi dan tunggu verifikasi Staff.</li>
     </ol>
   <?php else: ?>
-    <h2 class="font-bold text-primary">QRIS (Dummy)</h2>
+    <h2 class="font-bold text-primary">QRIS</h2>
     <svg viewBox="0 0 21 21" class="w-48 h-48 mx-auto bg-white p-2 rounded-xl" role="img" aria-label="QR dummy" shape-rendering="crispEdges">
       <?php
       $seed = md5($code); $n = 21;
@@ -84,11 +84,11 @@ require __DIR__ . '/../includes/layout_user_top.php'; uf_header($pageTitle); ?>
     <p class="text-sm text-center">Nominal: <strong><?= rupiah((float)$booking['total_amount']) ?></strong></p>
     <ol class="list-decimal pl-5 text-sm space-y-1">
       <li>QR ini hanya ilustrasi, bukan QRIS yang dapat dibayar.</li>
-      <li>Centang konfirmasi simulasi di bawah.</li>
+      <li>Centang konfirmasi di bawah.</li>
       <li>Kirim konfirmasi dan tunggu verifikasi Staff.</li>
     </ol>
   <?php endif; ?>
-    <p class="text-sm rounded-lg bg-secondary-container p-3"><strong>Sandbox:</strong> VA dan QR ini hanya simulasi. Jangan transfer uang sungguhan. Staff memvalidasi pembayaran melalui aplikasi.</p>
+    <p class="text-sm rounded-lg bg-secondary-container p-3"><strong>Sandbox:</strong>Staff memvalidasi pembayaran melalui aplikasi.</p>
   </section>
   <form method="post" action="<?= e(url('actions/pembayaran/submit.php')) ?>" class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm space-y-3">
     <?= csrf_field() ?>
@@ -96,7 +96,7 @@ require __DIR__ . '/../includes/layout_user_top.php'; uf_header($pageTitle); ?>
     <input type="hidden" name="method" value="<?= e($method) ?>">
     <h2 class="font-bold text-primary">Konfirmasi Pembayaran</h2>
     <p><?= e(dummy_payment_method_label($method)) ?> · <?= rupiah((float)$booking['total_amount']) ?></p>
-    <label class="flex gap-2 items-start"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya telah melakukan simulasi pembayaran sesuai nominal tagihan. Tidak ada uang sungguhan yang ditransfer.</label>
+    <label class="flex gap-2 items-start"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya telah melakukan pembayaran sesuai nominal tagihan.</label>
     <button type="submit" class="w-full rounded-xl bg-primary text-on-primary py-3 font-bold">Konfirmasi Sudah Bayar</button>
   </form>
   <?php elseif (dummy_payment_awaiting($payments)): ?>

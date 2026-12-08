@@ -85,7 +85,7 @@ require __DIR__ . '/includes/layout_user_top.php'; uf_header('Beranda');
             3
           </div>
 <h3 class="font-label-lg text-label-lg font-bold text-on-surface mb-0.5">Ambil di Basecamp</h3>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">Tunjukkan kode pickup setelah pembayaran simulasi divalidasi.</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">Tunjukkan kode pickup setelah pembayaran divalidasi.</p>
 </div>
 <span class="material-symbols-outlined text-outline-variant text-[20px] self-end mt-space-sm">location_on</span>
 </div>
@@ -110,7 +110,7 @@ require __DIR__ . '/includes/layout_user_top.php'; uf_header('Beranda');
 <?php foreach ($products as $product): $link = uf_url('user/detail-alat.php',['type'=>$type,'id'=>$product['id']]); ?>
 <article class="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm flex flex-col"><a href="<?= e($link) ?>"><img class="w-full aspect-[4/3] object-cover" src="<?= e(uf_image($product['image_path'])) ?>" alt="<?= e($product['name']) ?>"></a><div class="p-3 space-y-2 flex flex-col flex-1"><h3 class="font-bold text-primary"><?= e($product['name']) ?></h3><p class="text-sm text-on-surface-variant"><?= e($product['category_name'] ?? $product['capacity_label'] ?? '') ?></p><p class="font-bold"><?= rupiah((float)$product['daily_rate']) ?>/hari</p><a class="mt-auto rounded-lg bg-primary text-on-primary py-2 text-center font-semibold" href="<?= e($link) ?>">Detail &amp; Sewa</a></div></article>
 <?php endforeach; ?></div></section><?php endforeach; ?>
-<section class="px-margin"><div class="bg-surface-container-high rounded-2xl p-4 space-y-2"><h2 class="font-headline-sm font-bold text-primary">Ketentuan Sewa &amp; Jaminan</h2><p>Periksa ketersediaan alat, basecamp dan jadwal sebelum memesan. Staff memeriksa kelengkapan alat saat pengambilan dan pengembalian. Ketentuan jaminan, deposit, atau kompensasi dikonfirmasi oleh petugas.</p><p class="font-semibold">CampRent adalah proyek demonstrasi UAS. Pembayaran yang tersedia adalah simulasi, bukan transaksi uang sungguhan.</p></div></section>
+<section class="px-margin"><div class="bg-surface-container-high rounded-2xl p-4 space-y-2"><h2 class="font-headline-sm font-bold text-primary">Ketentuan Sewa &amp; Jaminan</h2><p>Periksa ketersediaan alat, basecamp dan jadwal sebelum memesan. Staff memeriksa kelengkapan alat saat pengambilan dan pengembalian. Ketentuan jaminan, deposit, atau kompensasi dikonfirmasi oleh petugas.</p><p class="font-semibold">CampRent adalah proyek demonstrasi UAS</p></div></section>
 <section class="px-margin py-space-md space-y-3"><div class="flex justify-between items-center"><h2 class="font-headline-sm text-primary font-bold">Artikel &amp; Tips Pendakian</h2><a class="font-bold text-primary" href="<?= e(url('user/artikel.php')) ?>">Semua artikel →</a></div>
 <?php if (!$articles): ?><p>Belum ada artikel terbit.</p><?php endif; ?>
 <?php foreach ($articles as $article): ?><a class="block bg-surface-container-lowest p-4 rounded-xl shadow-sm" href="<?= e(uf_url('user/artikel-detail.php',['slug'=>$article['slug']])) ?>"><h3 class="font-bold text-primary"><?= e($article['title']) ?></h3><p class="text-sm"><?= e($article['excerpt'] ?? '') ?></p><p class="text-xs text-on-surface-variant"><?= (int)$article['menit'] ?> menit baca</p></a><?php endforeach; ?></section>

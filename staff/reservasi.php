@@ -385,8 +385,8 @@ title="Cetak jadwal serah terima hari ini">
 <p>Konfirmasi User: <?= e($paymentMeta['at']) ?> WIB</p>
 <?php if ($paymentExpired): ?><p class="text-error">Jadwal berakhir. Konfirmasi hanya dapat ditolak.</p><?php endif; ?>
 <p><?= e($paymentCandidate['payment_code']) ?> · <?= e(rupiah((float)$paymentCandidate['amount'])) ?></p>
-<label class="flex items-center gap-2"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya mengonfirmasi pembayaran dummy, bukan transfer uang asli.</label>
-<?php if (!$paymentExpired): ?><button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="approve">Validasi Pembayaran Dummy</button><?php endif; ?>
+<label class="flex items-center gap-2"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya mengonfirmasi pembayaran.</label>
+<?php if (!$paymentExpired): ?><button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="approve">Validasi Pembayaran</button><?php endif; ?>
 <button class="bg-error-container text-on-error-container rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="reject">Tolak Konfirmasi</button>
 </form>
 <?php elseif ($paymentIssue !== ''): ?><p class="text-sm text-error"><?= e($paymentIssue) ?></p><?php endif; ?>

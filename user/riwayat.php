@@ -70,7 +70,7 @@ require __DIR__ . '/../includes/layout_user_top.php'; uf_header($pageTitle); ?>
 <p>Refund disetujui: <strong><?= e(refund_rupiah(dummy_payment_cents((string)$c['refund_amount']))) ?></strong></p>
 <?php $paidCents = refund_paid_cents($detail['payments']); $recordedRefund = dummy_payment_cents((string)$c['refund_amount']); ?>
 <?php if ($paidCents > 0 && $recordedRefund <= $paidCents): ?><p>Biaya sewa yang tidak dikembalikan: <?= e(refund_rupiah($paidCents - $recordedRefund)) ?></p><?php endif; ?>
-<p>Status refund: <?= e(['not_required'=>'Tidak diperlukan','pending'=>'Menunggu penyelesaian Staff','processed'=>'Selesai (simulasi)'][$c['refund_status']] ?? $c['refund_status']) ?></p>
+<p>Status refund: <?= e(['not_required'=>'Tidak diperlukan','pending'=>'Menunggu penyelesaian Staff','processed'=>'Selesai'][$c['refund_status']] ?? $c['refund_status']) ?></p>
 <?php else: ?><p>Tidak ada refund karena pembatalan ditolak.</p><?php endif; ?>
 <?php if (!empty($c['refund_notes'])): ?><p><?= e($c['refund_notes']) ?></p><?php endif; ?>
 </div><?php endforeach; ?>

@@ -89,7 +89,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
           Pusat Permohonan &amp; Keputusan Pembatalan Sewa
         </h1>
 <p class="font-body-md text-body-md text-secondary-fixed-dim leading-relaxed">
-          Refund otomatis 75% dari biaya sewa yang sudah lunas, tanpa refund jika belum membayar. Penyelesaian refund dicatat terpisah sebagai simulasi.
+          Refund otomatis 75% dari biaya sewa yang sudah lunas, tanpa refund jika belum membayar.
         </p>
 </div>
 <!-- Quick Operational Metrics -->
