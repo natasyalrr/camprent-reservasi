@@ -195,6 +195,7 @@ function history_booking_detail(
             amount,
             payment_status,
             paid_at,
+            notes,
             created_at
         FROM payments
         WHERE booking_id = ?

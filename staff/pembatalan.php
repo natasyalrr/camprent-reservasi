@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/staff_remaining.php';
+require_once __DIR__ . '/../includes/refund_policy.php';
 remaining_role(['staff', 'admin']);
 $pageTitle = "Pembatalan";
 $bodyClass = "bg-surface font-body-md text-on-surface antialiased";
@@ -55,7 +56,7 @@ if ($bookingIds) {
 $payments = [];
 if ($bookingIds) {
     $ph = implode(',', array_fill(0, count($bookingIds), '?'));
-    $s = $pdo->prepare("SELECT id, booking_id, payment_code, payment_method, amount, payment_status, payment_proof, paid_at FROM payments WHERE booking_id IN ($ph) ORDER BY id");
+    $s = $pdo->prepare("SELECT id, booking_id, payment_code, payment_method, amount, payment_status, payment_proof, paid_at, notes FROM payments WHERE booking_id IN ($ph) ORDER BY id");
     $s->execute($bookingIds);
     foreach ($s->fetchAll() as $pay) {
         $payments[$pay['booking_id']][] = $pay;
@@ -70,7 +71,7 @@ $proofUrl = static function (int $paymentId, ?string $file): ?string {
     if (!preg_match('/\.(?:jpe?g|png|webp)$/i', $file)) return null;
     return payment_proof_url($paymentId);
 };
-$refundTxt = ['processed' => 'Refund sudah diproses', 'pending' => 'Refund menunggu diproses', 'not_required' => 'Tanpa refund'];
+$refundTxt = ['processed' => 'Refund selesai (simulasi)', 'pending' => 'Refund menunggu diproses', 'not_required' => 'Tanpa refund'];
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full">
@@ -88,7 +89,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
           Pusat Permohonan &amp; Keputusan Pembatalan Sewa
         </h1>
 <p class="font-body-md text-body-md text-secondary-fixed-dim leading-relaxed">
-          Tinjau alasan pembatalan dan nominal pengembalian dana berdasarkan ketentuan sewa. Tandai refund sudah ditransfer hanya setelah transfer benar-benar dilakukan.
+          Refund otomatis 75% dari biaya sewa yang sudah lunas, tanpa refund jika belum membayar. Penyelesaian refund dicatat terpisah sebagai simulasi.
         </p>
 </div>
 <!-- Quick Operational Metrics -->
@@ -126,7 +127,8 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
 <?php foreach ($pending as $c):
     $its = $items[$c['booking_id']] ?? [];
-    $defaultRefund = $c['payment_status'] === 'paid' ? (int) round((float) $c['total_amount']) : 0;
+    $policy = null; $policyError = '';
+    try { $policy = refund_policy($c, $payments[$c['booking_id']] ?? []); } catch (DomainException $ex) { $policyError = $ex->getMessage(); }
 ?>
 <div class="flex flex-col bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden transition-all duration-300 hover:shadow-md" id="card-cr-<?= (int) $c['id'] ?>">
 <div class="px-space-lg py-space-md bg-surface-container-low flex items-center justify-between border-b border-outline-variant/20">
@@ -204,22 +206,20 @@ Menunggu Keputusan
 <span class="material-symbols-outlined text-[18px]">gavel</span>
 Panel Keputusan &amp; Penyesuaian Dana
 </span>
-<div class="flex flex-col">
-<label class="font-label-sm text-label-sm text-on-surface-variant mb-1">Nominal Refund Disetujui (Rp, angka saja)</label>
-<div class="relative">
-<span class="absolute left-3 top-2.5 font-label-md text-label-md text-on-surface-variant">Rp</span>
-<input class="w-full pl-9 pr-3 py-2 bg-surface-container-lowest border border-outline-variant rounded-lg font-label-lg text-label-lg text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary font-semibold" type="text" inputmode="numeric" name="refund_amount" value="<?= $defaultRefund ?>"/>
-</div>
-<label class="mt-2 flex items-center gap-2 font-label-sm text-label-sm text-on-surface-variant">
-<input type="checkbox" name="refund_processed" value="1"> Refund sudah ditransfer
-</label>
+<div class="flex flex-col gap-1 p-3 rounded-lg bg-surface-container-low text-sm">
+<?php if ($policy !== null): ?>
+<p>Pembayaran diterima: <strong><?= e(refund_rupiah($policy['paid'])) ?></strong></p>
+<p>Potongan pembatalan (25% jika lunas): <strong><?= e(refund_rupiah($policy['deduction'])) ?></strong></p>
+<p class="font-bold text-primary">Refund otomatis (75% jika lunas): <?= e(refund_rupiah($policy['refund'])) ?></p>
+<p>Deposit tidak termasuk refund biaya sewa. Refund diselesaikan melalui riwayat keputusan.</p>
+<?php else: ?><p class="text-error"><?= e($policyError) ?></p><?php endif; ?>
 </div>
 <div class="flex flex-col">
 <label class="font-label-sm text-label-sm text-on-surface-variant mb-1">Catatan Keputusan (wajib jika menolak)</label>
 <textarea name="note" class="w-full p-2.5 bg-surface-container-lowest border border-outline-variant rounded-lg font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary" rows="2"></textarea>
 </div>
 <div class="flex items-center gap-space-sm pt-space-xs">
-<button name="decision" value="approve" class="flex-1 inline-flex items-center justify-center gap-2 px-space-md py-2.5 rounded-lg bg-primary hover:bg-[#1f3d2b] active:scale-[0.99] text-on-primary font-label-lg text-label-lg shadow-sm transition-all" type="submit">
+<button <?= $policy === null ? 'disabled' : '' ?> name="decision" value="approve" class="flex-1 inline-flex items-center justify-center gap-2 px-space-md py-2.5 rounded-lg bg-primary hover:bg-[#1f3d2b] active:scale-[0.99] text-on-primary font-label-lg text-label-lg shadow-sm transition-all" type="submit">
 <span class="material-symbols-outlined text-[18px]">check_circle</span>
 Setujui &amp; Catat Refund
 </button>
@@ -306,7 +306,13 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=pembat
 <?php if ($h['refund_notes']): ?><span class="font-label-sm text-label-sm text-on-surface-variant"><?= e($h['refund_notes']) ?></span><?php endif; ?>
 </div>
 </td>
-<td class="py-space-md px-space-md font-label-md text-label-md font-bold text-primary whitespace-nowrap"><?= e(rupiah((float) $h['refund_amount'])) ?></td>
+<td class="py-space-md px-space-md font-label-md text-label-md font-bold text-primary whitespace-nowrap"><?= e(refund_rupiah(dummy_payment_cents((string)$h['refund_amount']))) ?>
+<?php if ($ok && $h['refund_status'] === 'pending' && (float)$h['refund_amount'] > 0): ?>
+<form method="post" action="<?= e(url('actions/pembatalan/review.php')) ?>" class="mt-2" onsubmit="return confirm('Catat penyelesaian refund simulasi ini?');">
+<?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$h['id'] ?>">
+<button name="decision" value="process_refund" type="submit" class="px-3 py-2 bg-primary text-on-primary rounded-lg text-sm">Selesaikan Refund (Simulasi)</button>
+</form>
+<?php endif; ?></td>
 <td class="py-space-md px-space-md text-on-surface-variant whitespace-nowrap">
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm text-on-surface font-semibold"><?= e($h['reviewer'] ?? '-') ?></span>

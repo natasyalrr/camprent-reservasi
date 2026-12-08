@@ -5,11 +5,12 @@
  * rejected → booking tetap berjalan.
  * Refund, deposit, dan aktivitas tercatat di audit_logs.
  *
- * Field POST: csrf, id, decision (approve|reject),
- * note, refund_amount, refund_processed.
+ * Field POST: csrf, id, decision (approve|reject|process_refund),
+ * note. Nominal refund dihitung server.
  */
 
 require_once __DIR__ . '/../../includes/staff_remaining.php';
+require_once __DIR__ . '/../../includes/refund_policy.php';
 
 remaining_post(['staff', 'admin']);
 
@@ -27,8 +28,6 @@ try {
     $id = remaining_id();
     $decision = remaining_input('decision');
     $note = remaining_input('note');
-    $processed = remaining_input('refund_processed') === '1';
-    $refundInput = remaining_input('refund_amount');
 
 } catch (DomainException $e) {
     review_fail($e->getMessage(), $back);
@@ -39,8 +38,8 @@ if ($id <= 0) {
     review_fail('ID pembatalan tidak valid.', $back);
 }
 
-if (!in_array($decision, ['approve', 'reject'], true)) {
-    review_fail('Keputusan harus approve atau reject.', $back);
+if (!in_array($decision, ['approve', 'reject', 'process_refund'], true)) {
+    review_fail('Keputusan tidak valid.', $back);
 }
 
 if (mb_strlen($note) > 500) {
@@ -49,14 +48,6 @@ if (mb_strlen($note) > 500) {
 
 if ($decision === 'reject' && mb_strlen($note) < 3) {
     review_fail('Alasan penolakan wajib diisi.', $back);
-}
-
-if (
-    $decision === 'approve'
-    && $refundInput !== ''
-    && !preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D', $refundInput)
-) {
-    review_fail('Nominal refund tidak valid.', $back);
 }
 
 try {
@@ -116,6 +107,29 @@ try {
     // Pastikan relasi pembatalan masih sama.
     if ((int) $cancel['booking_id'] !== (int) $bookingId) {
         $abort('Relasi pembatalan berubah.');
+    }
+
+    // Penyelesaian refund adalah keputusan terpisah, bukan persetujuan ulang.
+    if ($decision === 'process_refund') {
+        $stmt = $pdo->prepare("SELECT id FROM cancellations WHERE booking_id = ? AND status = 'approved' AND id <> ? FOR UPDATE");
+        $stmt->execute([$bookingId, $id]);
+        if ($stmt->fetchColumn() !== false) $abort('Ada lebih dari satu pembatalan disetujui. Periksa data sebelum refund.');
+        $stmt = $pdo->prepare('SELECT * FROM payments WHERE booking_id = ? FOR UPDATE');
+        $stmt->execute([$bookingId]);
+        $settlement = refund_completion($booking, $cancel, $stmt->fetchAll());
+        $pdo->prepare("UPDATE cancellations SET refund_status = 'processed' WHERE id = ?")
+            ->execute([$id]);
+        // Pertahankan status paid untuk refund parsial (75%).
+        if ($settlement['full']) {
+            $pdo->prepare("UPDATE bookings SET payment_status = 'refunded' WHERE id = ?")->execute([$bookingId]);
+            $pdo->prepare("UPDATE payments SET payment_status = 'refunded' WHERE booking_id = ? AND payment_status = 'paid'")->execute([$bookingId]);
+        }
+        log_action($pdo, 'cancellation.refund_processed', 'cancellations', $id,
+            ['refund_status'=>'pending'],
+            ['refund_status'=>'processed', 'refund_amount'=>refund_decimal($settlement['refund']), 'booking_id'=>(int)$bookingId]);
+        $pdo->commit();
+        staff_flash('Penyelesaian refund tercatat (simulasi).');
+        redirect($back);
     }
 
     // Cegah keputusan pembatalan berulang.
@@ -201,81 +215,13 @@ try {
         );
     }
 
-    // Refund hanya berdasarkan pembayaran lunas
-    // yang tercatat dalam database.
-    $stmt = $pdo->prepare(
-        "SELECT id, amount
-         FROM payments
-         WHERE booking_id = ?
-         AND payment_status = 'paid'
-         FOR UPDATE"
-    );
-
-    $stmt->execute([$booking['id']]);
-
-    $paidCents = 0;
-
-    foreach ($stmt->fetchAll() as $payment) {
-        $paidCents += (int) round(
-            (float) $payment['amount'] * 100
-        );
-    }
-
-    $totalCents = (int) round(
-        (float) $booking['total_amount'] * 100
-    );
-
-    $maxCents = min($paidCents, $totalCents);
-
-    $refundCents = $refundInput === ''
-        ? $maxCents
-        : (int) round((float) $refundInput * 100);
-
-    if ($refundCents > $maxCents) {
-        $abort(
-            'Refund melebihi pembayaran lunas yang tercatat. ' .
-            'Verifikasi data pembayaran terlebih dahulu.'
-        );
-    }
-
-    if ($booking['payment_status'] === 'refunded') {
-        $abort(
-            'Booking sudah berstatus refunded. ' .
-            'Periksa riwayat pembayaran.'
-        );
-    }
-
-    if (
-        $booking['payment_status'] === 'paid'
-        && $paidCents === 0
-    ) {
-        $abort(
-            'Booking berstatus paid tetapi tidak memiliki ' .
-            'catatan pembayaran lunas. Verifikasi terlebih dahulu.'
-        );
-    }
-
-    if ($processed && $refundCents === 0) {
-        $abort(
-            'Refund nol tidak dapat ditandai sudah ditransfer.'
-        );
-    }
-
-    $refund = $refundCents / 100;
-
-    $refundStatus = $refundCents === 0
-        ? 'not_required'
-        : ($processed ? 'processed' : 'pending');
-
-    // Enum pembayaran tidak memiliki status
-    // partially_refunded.
-    $fullRefund =
-        $refundStatus === 'processed'
-        && $refundCents === $paidCents;
-
-    $paymentStatus = $fullRefund
-        ? 'refunded'
-        : $booking['payment_status'];
+    // Hitung ulang dari data yang dikunci; abaikan nominal dari browser.
+    $stmt = $pdo->prepare('SELECT * FROM payments WHERE booking_id = ? FOR UPDATE');
+    $stmt->execute([$bookingId]);
+    $policy = refund_policy($booking, $stmt->fetchAll());
+    $refund = refund_decimal($policy['refund']);
+    $refundStatus = $policy['refund'] === 0 ? 'not_required' : 'pending';
+    $paymentStatus = $booking['payment_status'];
 
     // Simpan persetujuan pembatalan.
     $pdo->prepare(
@@ -317,20 +263,6 @@ try {
         $booking['id']
     ]);
 
-    // Update pembayaran jika refund penuh
-    // telah ditandai selesai.
-    if ($fullRefund) {
-
-        $pdo->prepare(
-            "UPDATE payments
-             SET payment_status = 'refunded'
-             WHERE booking_id = ?
-             AND payment_status = 'paid'"
-        )->execute([
-            $booking['id']
-        ]);
-    }
-
     // Deposit terpisah dari refund sewa.
     // Jangan tandai dikembalikan sebelum
     // pengembalian deposit diverifikasi.
@@ -361,6 +293,8 @@ try {
             'booking_status' => 'cancelled',
             'booking_id' => (int) $booking['id'],
             'refund_amount' => $refund,
+            'refund_policy_percent' => 75,
+            'deduction_amount' => refund_decimal($policy['deduction']),
             'refund_status' => $refundStatus,
             'deposit_requires_review' => $hasDeposit
         ]
@@ -375,12 +309,15 @@ try {
             ? ' Deposit masih perlu diselesaikan secara terpisah.'
             : '') .
         ($refundStatus === 'pending'
-            ? ' Refund masih menunggu transfer.'
+            ? ' Refund masih menunggu penyelesaian simulasi.'
             : '')
     );
 
     redirect($back);
 
+} catch (DomainException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    review_fail($e->getMessage(), $back);
 } catch (Throwable $e) {
 
     if ($pdo->inTransaction()) {
