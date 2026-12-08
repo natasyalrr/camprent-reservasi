@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/../../includes/bootstrap.php';
+require_once __DIR__ . '/../../includes/payment_validation.php';
 
 // Hanya pengguna dengan role user.
 require_role(['user']);
@@ -139,6 +140,13 @@ try {
         throw new DomainException(
             'Reservasi ini sudah memiliki pembatalan yang disetujui.'
         );
+    }
+
+    // Lock booking sudah diambil, sehingga submit dan pembatalan tidak dapat berlomba.
+    $stmt = $pdo->prepare('SELECT payment_method, payment_status, notes FROM payments WHERE booking_id=? FOR UPDATE');
+    $stmt->execute([$bookingId]);
+    if (dummy_payment_awaiting($stmt->fetchAll())) {
+        throw new DomainException('Tunggu keputusan verifikasi pembayaran Staff sebelum mengajukan pembatalan.');
     }
 
     // Simpan pengajuan pembatalan.

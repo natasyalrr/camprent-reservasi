@@ -49,6 +49,9 @@ if ($id) {
 
 require_once __DIR__ . '/../includes/payment_validation.php';
 $paymentCandidate = null;
+$paymentMeta = null;
+$paymentExpired = false;
+$detailPayments = [];
 $paymentIssue = '';
 $pickupDetail = null;
 $hasCancellation = false;
@@ -72,15 +75,22 @@ if ($detail) {
 
     $stmt->execute([$detail['id']]);
     $hasCancellation = (int) $stmt->fetchColumn() > 0;
+    $stmt = $pdo->prepare('SELECT * FROM payments WHERE booking_id=? ORDER BY id');
+    $stmt->execute([$detail['id']]);
+    $detailPayments = $stmt->fetchAll();
     if ($detail['booking_status'] === 'confirmed' && $detail['payment_status'] === 'pending') {
-        $stmt = $pdo->prepare('SELECT * FROM payments WHERE booking_id=? ORDER BY id');
-        $stmt->execute([$detail['id']]);
-        try { $paymentCandidate = dummy_payment_candidate($detail, $stmt->fetchAll(), $hasCancellation); }
-        catch (DomainException $e) { $paymentIssue = $e->getMessage(); }
+        try {
+            $paymentExpired = $detail['end_date'] < date('Y-m-d');
+            $candidate = dummy_payment_candidate($detail, $detailPayments, $hasCancellation, true);
+            $paymentMeta = dummy_payment_submission($candidate);
+            if (($paymentMeta['state'] ?? '') === 'submitted') $paymentCandidate = $candidate;
+            else $paymentIssue = 'Menunggu User mengirim konfirmasi pembayaran simulasi.';
+        } catch (DomainException $e) { $paymentIssue = $e->getMessage(); }
     }
 }
 
 $items = [];
+$paymentRows = [];
 if ($rows) {
     $ids = array_column($rows, 'id');
     $ph = implode(',', array_fill(0, count($ids), '?'));
@@ -89,6 +99,9 @@ if ($rows) {
     foreach ($s->fetchAll() as $it) {
         $items[$it['booking_id']][] = $it['quantity'] . 'x ' . $it['item_name'];
     }
+    $s = $pdo->prepare("SELECT booking_id, payment_method, payment_status, notes FROM payments WHERE booking_id IN ($ph)");
+    $s->execute($ids);
+    foreach ($s->fetchAll() as $p) $paymentRows[$p['booking_id']][] = $p;
 }
 
 $statusUi = [
@@ -254,6 +267,7 @@ title="Cetak jadwal serah terima hari ini">
 <?php foreach ($rows as $r):
     [$stLabel, $stCls] = $statusUi[$r['booking_status']] ?? [$r['booking_status'], 'bg-surface-container text-on-surface'];
     [$pyLabel, $pyCls, $pyIcon] = $payUi[$r['payment_status']] ?? [$r['payment_status'], 'bg-surface-container text-on-surface', 'info'];
+    if (in_array($r['payment_status'], ['pending','unpaid'], true)) $pyLabel = dummy_payment_display_label($r, $paymentRows[$r['id']] ?? []);
     $its = $items[$r['id']] ?? [];
     $isPending = $r['booking_status'] === 'pending';
 ?>
@@ -359,18 +373,24 @@ title="Cetak jadwal serah terima hari ini">
 <?php foreach ($detailItems as $it): ?><p><?= (int)$it['quantity'] ?> × <?= e($it['item_name']) ?></p><?php endforeach; ?>
 <p>Subtotal: <?= e(rupiah((float)$detail['subtotal'])) ?></p><p>Total: <?= e(rupiah((float)$detail['total_amount'])) ?></p>
 <p>Status: <?= e($statusUi[$detail['booking_status']][0] ?? $detail['booking_status']) ?></p>
-<p>Pembayaran: <?= e($payUi[$detail['payment_status']][0] ?? $detail['payment_status']) ?></p>
+<p>Pembayaran: <?= e(dummy_payment_display_label($detail, $detailPayments)) ?></p>
 
 <?php if ($paymentCandidate): ?>
 <form method="post" action="<?= e(url('actions/pembayaran/validate.php')) ?>" class="rounded-xl bg-surface-container-lowest p-3 space-y-2">
 <?= csrf_field() ?>
 <input type="hidden" name="id" value="<?= (int)$detail['id'] ?>">
-<p class="font-bold text-primary">Validasi pembayaran simulasi</p>
+<p class="font-bold text-primary">Verifikasi konfirmasi pembayaran User</p>
+<input type="hidden" name="submission_token" value="<?= e($paymentMeta['token']) ?>">
+<p>Metode: <?= e(dummy_payment_method_label($paymentMeta['method'])) ?></p>
+<p>Konfirmasi User: <?= e($paymentMeta['at']) ?> WIB</p>
+<?php if ($paymentExpired): ?><p class="text-error">Jadwal berakhir. Konfirmasi hanya dapat ditolak.</p><?php endif; ?>
 <p><?= e($paymentCandidate['payment_code']) ?> · <?= e(rupiah((float)$paymentCandidate['amount'])) ?></p>
 <label class="flex items-center gap-2"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya mengonfirmasi pembayaran dummy, bukan transfer uang asli.</label>
-<button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit">Validasi Pembayaran Dummy</button>
+<?php if (!$paymentExpired): ?><button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="approve">Validasi Pembayaran Dummy</button><?php endif; ?>
+<button class="bg-error-container text-on-error-container rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="reject">Tolak Konfirmasi</button>
 </form>
 <?php elseif ($paymentIssue !== ''): ?><p class="text-sm text-error"><?= e($paymentIssue) ?></p><?php endif; ?>
+<?php foreach ($detailPayments as $dp): $dm = dummy_payment_submission($dp); if ($dm && $dm['state'] === 'approved'): ?><p class="text-sm">Metode tervalidasi: <?= e(dummy_payment_method_label($dm['method'])) ?> · <?= e($dm['at']) ?> WIB</p><?php endif; endforeach; ?>
 <hr class="my-4 border-outline-variant">
 
 <h3 class="font-bold text-primary">
