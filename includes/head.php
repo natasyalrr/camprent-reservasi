@@ -2,6 +2,7 @@
 /** head.php — <head> + pembuka <body>. Variabel: $pageTitle, $bodyClass. */
 $pageTitle = $pageTitle ?? 'CampRent';
 $bodyClass = $bodyClass ?? 'bg-surface font-body-md text-on-surface';
+if (empty($noTheme)) { $bodyClass .= ' camp-bg'; } // latar bertema gunung (lihat assets/css/app.css)
 ?><!DOCTYPE html>
 <html lang="id">
 <head>
