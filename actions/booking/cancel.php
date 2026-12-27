@@ -83,7 +83,7 @@ try {
     $stmt = $pdo->prepare(
         'SELECT id, booking_code, user_id,
                 booking_status, payment_status,
-                total_amount
+                total_amount, end_date
          FROM bookings
          WHERE id = ? AND user_id = ?
          FOR UPDATE'
@@ -101,6 +101,12 @@ try {
         throw new DomainException(
             'Reservasi tidak ditemukan atau bukan milik Anda.'
         );
+    }
+
+    if ($booking['end_date'] < date('Y-m-d')) {
+        throw new DomainException(
+            'Pembatalan tidak dapat diajukan karena masa sewa telah berakhir.'
+            );
     }
 
     // Hanya reservasi pending dan confirmed

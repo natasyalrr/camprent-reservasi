@@ -32,6 +32,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user  = $email !== '' ? find_user_by_email($email) : null;
             if (!$blockedDemo && $user && password_verify($password, $user['password_hash'])) {
                 login_user($user);
+                // Staff dan Admin langsung diarahkan ke dashboard.
+                if (in_array($user['role'], ['admin', 'staff'], true)) {
+                  redirect(role_home($user['role']));
+                  }
+
+                // User tetap mengikuti tujuan halaman sebelumnya.
                 redirect($next ?? role_home($user['role']));
             }
             login_register_failure();

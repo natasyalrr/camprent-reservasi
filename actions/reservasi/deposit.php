@@ -23,7 +23,7 @@ remaining_run($back, function (PDO $pdo) use ($user): string {
     }
     $amount = (int) $raw;
 
-    $stmt = $pdo->prepare('SELECT id, booking_status FROM bookings WHERE id = ? FOR UPDATE');
+    $stmt = $pdo->prepare('SELECT id, booking_status, payment_status FROM bookings WHERE id = ? FOR UPDATE');
     $stmt->execute([$id]);
     $booking = $stmt->fetch();
     if (!$booking) {
@@ -31,6 +31,11 @@ remaining_run($back, function (PDO $pdo) use ($user): string {
     }
     if (!in_array($booking['booking_status'], ['confirmed', 'rented'], true)) {
         throw new DomainException('Deposit hanya dapat dicatat untuk reservasi yang dikonfirmasi atau sedang disewa.');
+    }
+    if ($booking['payment_status'] !== 'paid') {
+        throw new DomainException(
+            'Deposit hanya dapat dicatat atau diubah setelah pembayaran sewa lunas.'
+            );
     }
 
     $stmt = $pdo->prepare("SELECT * FROM deposit_records WHERE booking_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE");
