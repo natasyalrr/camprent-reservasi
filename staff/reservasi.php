@@ -391,6 +391,26 @@ title="Cetak jadwal serah terima hari ini">
 </form>
 <?php elseif ($paymentIssue !== ''): ?><p class="text-sm text-error"><?= e($paymentIssue) ?></p><?php endif; ?>
 <?php foreach ($detailPayments as $dp): $dm = dummy_payment_submission($dp); if ($dm && $dm['state'] === 'approved'): ?><p class="text-sm">Metode tervalidasi: <?= e(dummy_payment_method_label($dm['method'])) ?> · <?= e($dm['at']) ?> WIB</p><?php endif; endforeach; ?>
+<?php if (in_array($detail['booking_status'], ['confirmed', 'rented'], true)):
+    $depStmt = $pdo->prepare("SELECT deposit_amount, deduction_amount, refund_amount, deposit_status FROM deposit_records WHERE booking_id = ? ORDER BY id DESC LIMIT 1");
+    $depStmt->execute([(int) $detail['id']]);
+    $depRow = $depStmt->fetch();
+    $depLocked = $depRow && $depRow['deposit_status'] !== 'pending' && !($depRow['deposit_status'] === 'received' && (float) $depRow['deduction_amount'] == 0.0 && (float) $depRow['refund_amount'] == 0.0);
+?>
+<form method="post" action="<?= e(url('actions/reservasi/deposit.php')) ?>" class="rounded-xl bg-surface-container-lowest p-3 space-y-2">
+<?= csrf_field() ?>
+<input type="hidden" name="id" value="<?= (int)$detail['id'] ?>">
+<p class="font-bold text-primary">Deposit jaminan</p>
+<p class="text-sm">Saat ini: <strong><?= $depRow && $depRow['deposit_status'] === 'received' ? e(rupiah((float)$depRow['deposit_amount'])) . ' (diterima)' : 'belum dicatat' ?></strong></p>
+<?php if ($depLocked): ?><p class="text-sm text-on-surface-variant">Deposit sudah diproses saat pengembalian dan tidak dapat diubah.</p>
+<?php else: ?>
+<label class="block text-sm font-semibold">Nominal (Rp)<input type="number" name="amount" min="1" max="10000000" step="1000" required value="<?= $depRow && $depRow['deposit_status'] === 'received' ? (int)$depRow['deposit_amount'] : '' ?>" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
+<label class="block text-sm font-semibold">Catatan (opsional)<input type="text" name="note" maxlength="300" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
+<button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit"><?= $depRow && $depRow['deposit_status'] === 'received' ? 'Ubah Deposit' : 'Catat Deposit' ?></button>
+<?php endif; ?>
+</form>
+<?php endif; ?>
+
 <hr class="my-4 border-outline-variant">
 
 <h3 class="font-bold text-primary">
