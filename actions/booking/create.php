@@ -443,6 +443,11 @@ try {
         }
     }
 
+    // Pembayaran sandbox harus memiliki nominal positif.
+    if ($totalCents <= 0) {
+        throw new DomainException('Total biaya sewa harus lebih dari Rp0.');
+    }
+
     if ($totalCents > 999999999999) {
         throw new DomainException('Total biaya terlalu besar.');
     }
@@ -455,7 +460,9 @@ try {
         . '-'
         . strtoupper(bin2hex(random_bytes(6)));
 
-    // Simpan data utama reservasi.
+    // Stok dan jadwal sudah lolos validasi di dalam transaksi.
+    // Konfirmasi reservasi otomatis, tetapi pembayaran tetap pending
+    // sampai User mengirim konfirmasi dan Staff memverifikasinya.
     $stmt = $pdo->prepare(
         "INSERT INTO bookings (
             booking_code,
@@ -475,7 +482,7 @@ try {
             notes
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            'pending', 'pending', ?
+            'confirmed', 'pending', ?
         )"
     );
 
@@ -543,6 +550,25 @@ try {
         $totalAmount
     ]);
 
+    // Buat kode serah terima dalam transaksi yang sama, seperti pada
+    // konfirmasi Staff sebelumnya. Kartu hanya aktif setelah pembayaran lunas.
+    $pickupCode = 'PU-' . strtoupper(bin2hex(random_bytes(16)));
+    $stmt = $pdo->prepare(
+        "INSERT INTO pickup_records (
+            booking_id,
+            pickup_code,
+            pickup_status,
+            checklist_confirmed,
+            notes
+        ) VALUES (?, ?, 'pending', 0, ?)"
+    );
+    $stmt->execute([
+        $bookingId,
+        $pickupCode,
+        'Kode serah terima dibuat otomatis setelah stok tervalidasi.'
+    ]);
+    $pickupId = (int) $pdo->lastInsertId();
+
     // Catat aktivitas pembuatan reservasi.
     $newValues = json_encode([
         'booking_code' => $bookingCode,
@@ -551,7 +577,8 @@ try {
         'end_date' => $endDate,
         'total_days' => $totalDays,
         'total_amount' => $totalAmount,
-        'booking_status' => 'pending',
+        'booking_status' => 'confirmed',
+        'confirmation_source' => 'automatic_stock_validation',
         'payment_status' => 'pending',
         'items' => $bookingItems
     ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -578,6 +605,20 @@ try {
         $_SERVER['REMOTE_ADDR'] ?? null
     ]);
 
+    $stmt->execute([
+        $userId,
+        'pickup.generate',
+        'pickup_records',
+        (string) $pickupId,
+        null,
+        json_encode([
+            'booking_id' => $bookingId,
+            'pickup_status' => 'pending',
+            'source' => 'automatic_stock_validation'
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        $_SERVER['REMOTE_ADDR'] ?? null
+    ]);
+
     // Simpan seluruh transaksi.
     $pdo->commit();
 
@@ -589,13 +630,14 @@ try {
         'created_at' => time()
     ];
 
-    booking_flash(
-        true,
-        'Reservasi berhasil dibuat.',
-        $bookingCode
-    );
+    $_SESSION['payment_flash'] = [
+        'success' => true,
+        'message' => 'Stok tersedia. Reservasi berhasil dibuat. Silakan lanjutkan pembayaran simulasi.'
+    ];
 
-    redirect('user/riwayat.php');
+    redirect('user/pembayaran.php?' . http_build_query([
+        'code' => $bookingCode
+    ]));
 
 } catch (Throwable $e) {
 
