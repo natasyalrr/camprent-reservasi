@@ -24,7 +24,8 @@ $menuAdmin = [
 $linkOff = 'text-secondary-fixed-dim hover:bg-[#275334] hover:text-surface';
 $linkOn  = 'bg-[#275334] text-secondary-fixed font-bold';
 ?>
-<aside class="fixed left-0 top-0 h-full w-72 bg-[#1f3d2b] z-50 flex flex-col justify-between overflow-y-auto">
+<div id="staff-overlay" class="fixed inset-0 bg-black/50 z-40 hidden lg:hidden" aria-hidden="true"></div>
+<aside id="staff-sidebar" class="fixed left-0 top-0 h-full w-72 bg-[#1f3d2b] z-50 flex flex-col justify-between overflow-y-auto -translate-x-full lg:translate-x-0 transition-transform duration-200" aria-label="Menu Staff dan Admin">
   <div class="flex flex-col">
     <div class="px-space-lg pt-space-lg pb-space-md">
       <div class="flex items-center gap-space-sm">
@@ -76,15 +77,16 @@ $linkOn  = 'bg-[#275334] text-secondary-fixed font-bold';
   </div>
 </aside>
 
-<div class="pl-72">
-  <header class="fixed top-0 left-72 right-0 h-16 bg-surface/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 flex items-center justify-between px-space-xl">
-    <div class="flex items-center gap-space-md">
-      <div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+<div class="lg:pl-72">
+  <header class="fixed top-0 left-0 lg:left-72 right-0 h-16 bg-surface/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-30 flex items-center justify-between px-space-md lg:px-space-xl">
+    <div class="flex items-center gap-space-sm">
+      <button type="button" id="staff-menu-btn" class="lg:hidden w-10 h-10 flex items-center justify-center rounded-lg text-primary hover:bg-surface-container" aria-label="Buka menu" aria-controls="staff-sidebar" aria-expanded="false"><span class="material-symbols-outlined">menu</span></button>
+      <div class="hidden sm:flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
         <span class="material-symbols-outlined text-[16px] text-primary">calendar_today</span><span><?= e(tanggal_id()) ?></span>
       </div>
     </div>
     <div class="flex items-center gap-space-sm">
-      <div class="flex flex-col text-right">
+      <div class="hidden sm:flex flex-col text-right">
         <span class="font-label-lg text-label-lg text-on-surface leading-tight"><?= e($me['nama']) ?></span>
         <span class="font-label-sm text-label-sm text-primary font-bold"><?= e(role_label($me['role'])) ?></span>
       </div>
