@@ -9,7 +9,7 @@ remaining_post(['staff', 'admin']);
 
 $pdo = db();
 $user = current_user();
-$back = 'staff/reservasi.php';
+$back = staff_back('staff/reservasi.php');
 
 class ReservasiError extends RuntimeException
 {

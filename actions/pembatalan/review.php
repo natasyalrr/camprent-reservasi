@@ -16,7 +16,7 @@ remaining_post(['staff', 'admin']);
 
 $pdo  = db();
 $user = current_user();
-$back = 'staff/pembatalan.php';
+$back = staff_back('staff/pembatalan.php');
 
 function review_fail(string $message, string $back): never
 {

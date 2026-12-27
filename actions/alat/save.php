@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
 
 $pdo  = db();
 $user = current_user();
-$back = 'staff/alat.php';
+$back = staff_back('staff/alat.php');
 
 class AlatFormError extends RuntimeException
 {

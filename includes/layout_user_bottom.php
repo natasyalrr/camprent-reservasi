@@ -6,6 +6,12 @@ $navItems = [
     'riwayat' => ['user/riwayat.php', 'receipt_long', 'Riwayat'],
     'profil'  => ['user/profil.php', 'person', 'Profil'],
 ];
+$navMe = function_exists('current_user') ? current_user() : null;
+if ($navMe && $navMe['role'] !== 'user') {
+    // Admin/Staff tidak punya halaman Riwayat/Profil User; arahkan ke dashboard.
+    unset($navItems['riwayat'], $navItems['profil']);
+    $navItems['dashboard'] = [role_home($navMe['role']), 'space_dashboard', 'Dashboard'];
+}
 if (!empty($activeNav)): ?>
 <nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl shadow-[0_-2px_12px_rgba(31,61,43,0.06)]" aria-label="Navigasi utama">
   <div class="flex justify-around items-center h-16 px-space-xs">
