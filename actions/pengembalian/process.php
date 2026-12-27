@@ -16,7 +16,7 @@ remaining_post(['staff', 'admin']);
 
 $pdo  = db();
 $user = current_user();
-$back = 'staff/pengembalian.php';
+$back = staff_back('staff/pengembalian.php');
 
 class ReturnFormError extends RuntimeException
 {

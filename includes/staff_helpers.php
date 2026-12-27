@@ -13,6 +13,26 @@ function staff_flash(string $message, string $type = 'success'): void
     $_SESSION['staff_flash'] = ['type' => $type, 'message' => $message];
 }
 
+/**
+ * Tujuan redirect setelah aksi: halaman yang sama (lengkap dengan query seperti ?booking=ID)
+ * agar pesan validasi tampil di tempat dan Staff tidak perlu memilih ulang data.
+ * Hanya menerima Referer same-host dengan berkas yang sama dengan $default.
+ */
+function staff_back(string $default): string
+{
+    $ref = $_SERVER['HTTP_REFERER'] ?? '';
+    $p = $ref !== '' ? parse_url($ref) : false;
+    if (!$p || ($p['host'] ?? '') !== parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) {
+        return $default;
+    }
+    $base = (string) (parse_url(BASE_URL, PHP_URL_PATH) ?? '');
+    $path = ltrim(substr((string) ($p['path'] ?? ''), strlen($base)), '/');
+    if ($path !== $default) {
+        return $default;
+    }
+    return $default . (isset($p['query']) && $p['query'] !== '' ? '?' . $p['query'] : '');
+}
+
 /** Cetak pesan flash (sekali tampil). Panggil di halaman yang menampilkan hasil aksi. */
 function staff_flash_render(): string
 {

@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../includes/staff_remaining.php';
 
 remaining_post(['staff', 'admin']);
 
-$back = 'staff/reservasi.php';
+$back = staff_back('staff/reservasi.php');
 
 remaining_run($back, function (PDO $pdo): string {
 

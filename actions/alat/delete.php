@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify()) {
 }
 
 $pdo  = db();
-$back = 'staff/alat.php';
+$back = staff_back('staff/alat.php');
 $id   = trim((string) ($_POST['id'] ?? ''));
 
 if ($id === '') {
