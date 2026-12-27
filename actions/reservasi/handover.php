@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../includes/staff_remaining.php';
 
 remaining_post(['staff', 'admin']);
 
-$back = staff_back('staff/reservasi.php');
+$back = staff_reservation_detail_back();
 
 remaining_run($back, function (PDO $pdo): string {
 
@@ -89,6 +89,9 @@ remaining_run($back, function (PDO $pdo): string {
     // Membuat kode pickup untuk booking lama
     // yang belum memiliki pickup record.
     if ($decision === 'generate') {
+        if ($booking['end_date'] < date('Y-m-d')) {
+            throw new DomainException('Jadwal sewa telah berakhir. Kode baru tidak dapat dibuat.');
+        }
 
         if ($pickup) {
             throw new DomainException(

@@ -9,21 +9,21 @@ require_once __DIR__ . '/../../includes/staff_remaining.php';
 remaining_post(['staff', 'admin']);
 
 $user = current_user();
-$back = staff_back('staff/reservasi.php');
+$back = staff_reservation_detail_back();
 
 remaining_run($back, function (PDO $pdo) use ($user): string {
     $id = remaining_id();
     $note = remaining_input('note');
-    $raw = str_replace(['.', ' '], '', remaining_input('amount'));
+    $raw = remaining_input('amount');
     if (!ctype_digit($raw) || (int) $raw < 1 || (int) $raw > 10000000) {
-        throw new DomainException('Nominal deposit harus berupa angka antara Rp1 dan Rp10.000.000.');
+        throw new DomainException('Masukkan nominal Rp1 sampai Rp10.000.000 dalam angka tanpa titik atau koma.');
     }
     if (mb_strlen($note) > 300) {
         throw new DomainException('Catatan maksimal 300 karakter.');
     }
     $amount = (int) $raw;
 
-    $stmt = $pdo->prepare('SELECT id, booking_status, payment_status FROM bookings WHERE id = ? FOR UPDATE');
+    $stmt = $pdo->prepare('SELECT id, booking_status, payment_status, end_date FROM bookings WHERE id = ? FOR UPDATE');
     $stmt->execute([$id]);
     $booking = $stmt->fetch();
     if (!$booking) {
@@ -35,7 +35,14 @@ remaining_run($back, function (PDO $pdo) use ($user): string {
     if ($booking['payment_status'] !== 'paid') {
         throw new DomainException(
             'Deposit hanya dapat dicatat atau diubah setelah pembayaran sewa lunas.'
-            );
+        );
+    }
+    // Alat yang masih di tangan penyewa dapat dikembalikan terlambat.
+    if ($booking['booking_status'] === 'confirmed' && $booking['end_date'] < date('Y-m-d')) {
+        throw new DomainException('Jadwal pengambilan telah berakhir. Deposit tidak dapat diubah.');
+    }
+    if (staff_has_active_cancellation($pdo, $id)) {
+        throw new DomainException('Selesaikan pengajuan pembatalan sebelum mengubah deposit.');
     }
 
     $stmt = $pdo->prepare("SELECT * FROM deposit_records WHERE booking_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE");

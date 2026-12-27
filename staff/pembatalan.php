@@ -127,6 +127,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
 <?php foreach ($pending as $c):
     $its = $items[$c['booking_id']] ?? [];
+    $expired = $c['end_date'] < date('Y-m-d');
     $policy = null; $policyError = '';
     try { $policy = refund_policy($c, $payments[$c['booking_id']] ?? []); } catch (DomainException $ex) { $policyError = $ex->getMessage(); }
 ?>
@@ -207,7 +208,9 @@ Menunggu Keputusan
 Panel Keputusan &amp; Penyesuaian Dana
 </span>
 <div class="flex flex-col gap-1 p-3 rounded-lg bg-surface-container-low text-sm">
-<?php if ($policy !== null): ?>
+<?php if ($expired): ?>
+<p class="text-error">Masa sewa telah berakhir. Pengajuan hanya dapat ditolak. Tuliskan alasannya di bawah.</p>
+<?php elseif ($policy !== null): ?>
 <p>Pembayaran diterima: <strong><?= e(refund_rupiah($policy['paid'])) ?></strong></p>
 <p>Potongan pembatalan (25% jika lunas): <strong><?= e(refund_rupiah($policy['deduction'])) ?></strong></p>
 <p class="font-bold text-primary">Refund otomatis (75% jika lunas): <?= e(refund_rupiah($policy['refund'])) ?></p>
@@ -219,10 +222,12 @@ Panel Keputusan &amp; Penyesuaian Dana
 <textarea name="note" class="w-full p-2.5 bg-surface-container-lowest border border-outline-variant rounded-lg font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary" rows="2"></textarea>
 </div>
 <div class="flex items-center gap-space-sm pt-space-xs">
-<button <?= $policy === null ? 'disabled' : '' ?> name="decision" value="approve" class="flex-1 inline-flex items-center justify-center gap-2 px-space-md py-2.5 rounded-lg bg-primary hover:bg-[#1f3d2b] active:scale-[0.99] text-on-primary font-label-lg text-label-lg shadow-sm transition-all" type="submit">
+<?php if (!$expired && $policy !== null): ?>
+<button name="decision" value="approve" class="flex-1 inline-flex items-center justify-center gap-2 px-space-md py-2.5 rounded-lg bg-primary hover:bg-[#1f3d2b] active:scale-[0.99] text-on-primary font-label-lg text-label-lg shadow-sm transition-all" type="submit">
 <span class="material-symbols-outlined text-[18px]">check_circle</span>
 Setujui &amp; Catat Refund
 </button>
+<?php endif; ?>
 <button name="decision" value="reject" class="inline-flex items-center justify-center gap-1.5 px-space-md py-2.5 rounded-lg bg-transparent hover:bg-error/10 text-error border border-error/40 font-label-lg text-label-lg transition-colors" type="submit">
 <span class="material-symbols-outlined text-[18px]">cancel</span>
 Tolak

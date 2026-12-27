@@ -73,3 +73,77 @@ body:not(:has(aside.fixed)) main{max-width:68rem;margin-left:auto;margin-right:a
 body:not(:has(aside.fixed)) main form{border-radius:20px;}
 body:not(:has(aside.fixed)) main h2{font-family:Newsreader,serif;letter-spacing:-.01em;}
 @media (max-width:1150px){body:not(:has(aside.fixed)) main{padding-right:2rem;}}
+
+/* Reservasi Staff: tata letak mengikuti lebar konten setelah ruang sidebar. */
+.cr-reservasi { container: booking / inline-size; }
+.cr-reservasi .cr-pages, .cr-reservasi .cr-pages > div,
+.cr-reservasi #detail-reservasi > div, .cr-reservasi .cr-filters > div {
+  flex-wrap: wrap;
+}
+.cr-reservasi #detail-reservasi { overflow-wrap: anywhere; scroll-margin-top: 5rem; }
+.cr-reservasi #detail-reservasi :is(input, textarea, button, select) { max-width: 100%; }
+@media (max-width: 639px) {
+  main.cr-reservasi { padding-inline: .875rem; padding-top: 5rem; }
+}
+@container booking (max-width: 75rem) {
+  .cr-list table, .cr-list tbody, .cr-list td { display: block; }
+  .cr-list thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .cr-list tbody {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+    padding: .75rem; gap: .875rem;
+  }
+  .cr-list tbody > tr {
+    min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "code" "person" "date" "items"
+      "payment" "status" "amount" "actions";
+    align-content: start; gap: .625rem; padding: 1rem; border-radius: .875rem;
+    border: 1px solid rgb(var(--c-outline-variant, 197 205 195));
+  }
+  .cr-list tbody td { min-width: 0; padding: 0; overflow-wrap: anywhere; }
+  .cr-list td:nth-child(1) { grid-area: code; }
+  .cr-list td:nth-child(1) > div { display: flex; flex-flow: row wrap; align-items: center; gap: .35rem .65rem; }
+  .cr-list td:nth-child(1) span:first-child { width: 100%; color: rgb(var(--c-primary,39 83 52)); }
+  .cr-list td:nth-child(1) span:last-child { max-width: 100%; margin: 0; }
+  .cr-list td:nth-child(2) { grid-area: person; }
+  .cr-list td:nth-child(3) { grid-area: date; }
+  .cr-list td:nth-child(3) > div { display: flex; flex-flow: row wrap; gap: .25rem .75rem; }
+  .cr-list td:nth-child(4) { grid-area: items; }
+  .cr-list td:nth-child(4) > div { max-width: 100%; }
+  .cr-list td:nth-child(4) .truncate { white-space: normal; }
+  .cr-list td:nth-child(5) { grid-area: amount; }
+  .cr-list td:nth-child(6) { grid-area: payment; }
+  .cr-list td:nth-child(7) { grid-area: status; }
+  .cr-list td:is(:nth-child(5),:nth-child(6),:nth-child(7)) {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem; text-align: right;
+  }
+  .cr-list td:is(:nth-child(5),:nth-child(6),:nth-child(7))::before {
+    font-size: .8125rem; font-weight: 600; text-align: left;
+  }
+  .cr-list td:nth-child(5)::before { content: "Total"; }
+  .cr-list td:nth-child(6)::before { content: "Pembayaran"; }
+  .cr-list td:nth-child(7)::before { content: "Status sewa"; }
+  .cr-list td:nth-child(8), .cr-list td:nth-child(8) form {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: flex-start;
+  }
+  .cr-list td:nth-child(8) { grid-area: actions; border-top: 1px solid #80948750; padding-top: .75rem; }
+  .cr-list td:nth-child(8) :is(button,a) {
+    min-height: 44px; padding: .5rem .75rem; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .cr-list .cr-detail { margin: 0 0 0 auto; border: 1px solid currentColor; border-radius: .625rem; }
+  .cr-list td[colspan] { grid-column: 1 / -1; }
+  .cr-reservasi .cr-pages { justify-content: center; }
+}
+@container booking (max-width: 36rem) {
+  .cr-reservasi nav, .cr-reservasi #detail-reservasi > div > div { flex-wrap: wrap; }
+  .cr-filters form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cr-filters form label { grid-column: 1 / -1; min-width: 0; }
+  .cr-filters form :is(input,select) { min-width: 0; width: 100%; }
+  .cr-filters form a { text-align: center; }
+  .cr-list tbody { padding: .375rem; }
+  .cr-list tbody > tr { padding: .75rem; }
+  .cr-reservasi #detail-reservasi > div { padding-inline: .75rem; gap: .75rem; }
+  .cr-reservasi #detail-reservasi > div > * { min-width: 0; }
+}
