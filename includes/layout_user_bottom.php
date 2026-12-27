@@ -26,5 +26,31 @@ if (!empty($activeNav)): ?>
   </div>
 </nav>
 <?php endif; ?>
+<div id="climb" aria-hidden="true" hidden><span class="material-symbols-outlined flag">flag</span><i></i><span class="material-symbols-outlined" id="climber">hiking</span></div>
+<script>
+(function () {
+  var head = document.querySelector('header.fixed'), btn = document.getElementById('theme-btn');
+  if (head && btn) {
+    var box = head.firstElementChild || head;
+    var last = box.lastElementChild;
+    var aksi = last && last.tagName === 'DIV' && last.querySelector('a,button');
+    (aksi ? last : box).appendChild(btn);
+    btn.className = 'flex items-center justify-center rounded-full';
+    if (!aksi) btn.style.marginLeft = 'auto';
+  }
+  var trail = document.getElementById('climb'), man = document.getElementById('climber');
+  function move() {
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    trail.hidden = max < 300;
+    if (trail.hidden) return;
+    var p = Math.min(1, Math.max(0, window.scrollY / max));
+    man.style.top = (1 - p) * (trail.clientHeight - 24) + 'px';
+  }
+  window.addEventListener('scroll', move, { passive: true });
+  window.addEventListener('resize', move);
+  window.addEventListener('load', move);
+  move();
+})();
+</script>
 </body>
 </html>

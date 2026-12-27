@@ -202,3 +202,11 @@ tailwind.config = {
     }
   }
 };
+
+/* Warna jadi CSS variable (default = warna asli) supaya mode gelap cukup mengganti variabelnya. */
+(function (c) {
+  Object.keys(c).forEach(function (k) {
+    var n = parseInt(c[k].slice(1), 16);
+    c[k] = 'rgb(var(--c-' + k + ', ' + (n >> 16) + ' ' + ((n >> 8) & 255) + ' ' + (n & 255) + ') / <alpha-value>)';
+  });
+})(tailwind.config.theme.extend.colors);

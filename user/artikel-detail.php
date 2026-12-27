@@ -15,11 +15,11 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <?php if (!$found): ?>
   <div class="text-center py-space-xl"><h2 class="font-headline-sm text-headline-sm mb-2">Artikel tidak ditemukan</h2><a class="text-primary font-bold" href="<?= e(url('user/artikel.php')) ?>">Lihat semua artikel</a></div>
 <?php else: ?>
-  <article class="max-w-2xl mx-auto">
-    <span class="bg-surface-container px-2 py-0.5 rounded text-[10px] font-label-sm font-bold text-secondary">Artikel</span>
+  <article class="max-w-2xl mx-auto bg-surface-container-lowest rounded-2xl p-6 sm:p-10">
+    
     <h2 class="font-headline-md text-headline-md font-bold text-on-surface mt-2"><?= e($found['title']) ?></h2>
     <p class="font-label-sm text-label-sm text-outline mt-1"><?= e(tanggal_id(strtotime((string) $found['tanggal']))) ?> • <?= (int) $found['menit'] ?> mnt baca</p>
-    <div class="mt-space-md flex flex-col gap-space-sm font-body-md text-body-md text-on-surface">
+    <div class="mt-space-md flex flex-col gap-space-sm font-body-md text-body-md text-on-surface leading-relaxed">
       <?php foreach (preg_split('/\R{2,}/', trim((string) $found['content'])) as $p): ?><p><?= nl2br(e($p)) ?></p><?php endforeach; ?>
     </div>
   </article>

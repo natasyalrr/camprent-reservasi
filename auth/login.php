@@ -201,7 +201,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex flex-col gap-1">
 <div class="flex items-center justify-between">
 <label class="font-label-md text-label-md text-on-surface" for="reg-name">Nama Lengkap</label>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary">
+<span class="reg-badge hidden items-center gap-1 font-label-sm text-label-sm text-primary">
 <span class="material-symbols-outlined text-[16px]">check_circle</span>
 <span>Valid</span>
 </span>
@@ -209,22 +209,22 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">person</span>
 <input class="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-11 pr-10 py-3 rounded-xl focus:outline-none focus:bg-surface-container-lowest transition-colors" id="reg-name" name="fullname" type="text" value="<?= e($_POST['fullname'] ?? '') ?>"/>
-<span class="material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
+<span class="reg-check hidden material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
 </div>
 </div>
 <!-- Field 2: Email -->
 <div class="flex flex-col gap-1">
 <div class="flex items-center justify-between">
 <label class="font-label-md text-label-md text-on-surface" for="reg-email">Alamat Email</label>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary">
+<span class="reg-badge hidden items-center gap-1 font-label-sm text-label-sm text-primary">
 <span class="material-symbols-outlined text-[16px]">check_circle</span>
-<span>Tersedia</span>
+<span>Format benar</span>
 </span>
 </div>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">mail</span>
 <input class="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-11 pr-10 py-3 rounded-xl focus:outline-none focus:bg-surface-container-lowest transition-colors" id="reg-email" name="email" type="email" value="<?= e($_POST['email'] ?? '') ?>"/>
-<span class="material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
+<span class="reg-check hidden material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
 </div>
 </div>
 <!-- Field 3: WhatsApp/Telepon -->
@@ -252,14 +252,14 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex flex-col gap-1.5 pt-1">
 <div class="flex items-center justify-between font-label-sm text-label-sm">
 <span class="text-on-surface-variant">Kekuatan Sandi</span>
-<span class="text-primary font-semibold">Sangat Kuat (Aman)</span>
+<span class="text-primary font-semibold" id="reg-strength">Belum diisi</span>
 </div>
 <!-- Strength Segments Bar -->
 <div class="grid grid-cols-4 gap-1.5 h-1.5 w-full">
-<div class="bg-primary rounded-full h-full"></div>
-<div class="bg-primary rounded-full h-full"></div>
-<div class="bg-primary rounded-full h-full"></div>
-<div class="bg-primary rounded-full h-full"></div>
+<div class="reg-bar bg-surface-variant rounded-full h-full"></div>
+<div class="reg-bar bg-surface-variant rounded-full h-full"></div>
+<div class="reg-bar bg-surface-variant rounded-full h-full"></div>
+<div class="reg-bar bg-surface-variant rounded-full h-full"></div>
 </div>
 <p class="font-body-sm text-[12px] text-on-surface-variant">
               Minimal 8 karakter, kombinasi huruf besar, angka &amp; simbol.
@@ -270,7 +270,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="flex flex-col gap-1">
 <div class="flex items-center justify-between">
 <label class="font-label-md text-label-md text-on-surface" for="reg-confirm-password">Ulangi Kata Sandi</label>
-<span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-primary font-bold">
+<span class="reg-badge hidden items-center gap-1 font-label-sm text-label-sm text-primary font-bold">
 <span class="material-symbols-outlined text-[16px]">verified</span>
 <span>Cocok ✓</span>
 </span>
@@ -278,7 +278,7 @@ require __DIR__ . '/../includes/layout_user_top.php';
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">lock_clock</span>
 <input class="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-11 pr-10 py-3 rounded-xl focus:outline-none focus:bg-surface-container-lowest transition-colors" id="reg-confirm-password" name="confirm_password" type="password"/>
-<span class="material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
+<span class="reg-check hidden material-symbols-outlined absolute right-3 text-primary text-[20px]">check</span>
 </div>
 </div>
 <!-- Consent Checkbox -->
@@ -393,5 +393,32 @@ require __DIR__ . '/../includes/layout_user_top.php';
   </script>
 </div></main>
 <?php if ($tab === 'daftar'): ?><script>document.addEventListener('DOMContentLoaded',function(){switchAuthTab('daftar');});</script><?php endif; ?>
+<script>
+(function () {
+  var f = document.getElementById('form-register');
+  if (!f) return;
+  var el = function (id) { return document.getElementById(id); };
+  function mark(input, ok) {
+    var box = input.parentElement.parentElement;
+    var badge = box.querySelector('.reg-badge'), check = input.parentElement.querySelector('.reg-check');
+    if (badge) { badge.classList.toggle('hidden', !ok); badge.classList.toggle('inline-flex', ok); }
+    if (check) check.classList.toggle('hidden', !ok);
+  }
+  function update() {
+    var p = el('reg-password').value, c = el('reg-confirm-password').value;
+    mark(el('reg-name'), el('reg-name').value.trim().length >= 3);
+    mark(el('reg-email'), /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(el('reg-email').value.trim()));
+    mark(el('reg-confirm-password'), c !== '' && c === p);
+    var n = [p.length >= 8, /[A-Z]/.test(p), /[0-9]/.test(p), /[^A-Za-z0-9]/.test(p)].filter(Boolean).length;
+    el('reg-strength').textContent = p ? ['Lemah', 'Lemah', 'Cukup', 'Kuat', 'Sangat kuat'][n] : 'Belum diisi';
+    f.querySelectorAll('.reg-bar').forEach(function (bar, i) {
+      bar.classList.toggle('bg-primary', p !== '' && i < n);
+      bar.classList.toggle('bg-surface-variant', !(p !== '' && i < n));
+    });
+  }
+  f.addEventListener('input', update);
+  update();
+})();
+</script>
 </body>
 </html>

@@ -86,6 +86,7 @@ $linkOn  = 'bg-[#275334] text-secondary-fixed font-bold';
       </div>
     </div>
     <div class="flex items-center gap-space-sm">
+      <button type="button" class="w-10 h-10 flex items-center justify-center rounded-full text-primary hover:bg-surface-container" aria-label="Ganti mode terang atau gelap" title="Mode terang/gelap" onclick="document.getElementById('theme-btn').click()"><span class="material-symbols-outlined">contrast</span></button>
       <div class="hidden sm:flex flex-col text-right">
         <span class="font-label-lg text-label-lg text-on-surface leading-tight"><?= e($me['nama']) ?></span>
         <span class="font-label-sm text-label-sm text-primary font-bold"><?= e(role_label($me['role'])) ?></span>
