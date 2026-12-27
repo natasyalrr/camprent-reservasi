@@ -88,6 +88,28 @@ try {
     ) {
         throw new DomainException('Email penyewa tidak valid.');
     }
+    // Pastikan email pemesan sesuai dengan akun yang sedang login.
+    $stmt = db()->prepare(
+        "SELECT email FROM users
+         WHERE id = ?
+           AND role = 'user'
+           AND is_active = 1
+         LIMIT 1"
+    );
+    $stmt->execute([$userId]);
+
+    $accountEmail = $stmt->fetchColumn();
+
+    if (
+        !is_string($accountEmail) ||
+        strcasecmp($renterEmail, $accountEmail) !== 0
+    ) {
+        throw new DomainException(
+            'Email pemesan harus sesuai dengan email akun yang terdaftar.'
+        );
+    }
+
+    $renterEmail = $accountEmail;
 
     $renterPhone = preg_replace('/[\s-]/', '', $renterPhone);
 
