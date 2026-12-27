@@ -138,7 +138,8 @@ function history_bookings(
 
     foreach ($bookings as &$booking) {
         $booking['can_cancel'] =
-            (bool) $booking['can_cancel'];
+        (bool) $booking['can_cancel']
+        && $booking['end_date'] >= date('Y-m-d');
     }
 
     unset($booking);

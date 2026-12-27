@@ -203,6 +203,9 @@ try {
     // PROSES PERSETUJUAN PEMBATALAN
     // ==========================================
 
+    if ($booking['end_date'] < date('Y-m-d')) {
+        $abort('Pembatalan tidak dapat disetujui karena masa sewa telah berakhir.');
+    }
     if (!in_array(
         $booking['booking_status'],
         ['pending', 'confirmed'],

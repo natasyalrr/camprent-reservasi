@@ -402,9 +402,13 @@ title="Cetak jadwal serah terima hari ini">
 <input type="hidden" name="id" value="<?= (int)$detail['id'] ?>">
 <p class="font-bold text-primary">Deposit jaminan</p>
 <p class="text-sm">Saat ini: <strong><?= $depRow && $depRow['deposit_status'] === 'received' ? e(rupiah((float)$depRow['deposit_amount'])) . ' (diterima)' : 'belum dicatat' ?></strong></p>
-<?php if ($depLocked): ?><p class="text-sm text-on-surface-variant">Deposit sudah diproses saat pengembalian dan tidak dapat diubah.</p>
+<?php if ($detail['payment_status'] !== 'paid'): ?>
+<p class="text-sm text-error">
+    Pembayaran sewa harus lunas sebelum deposit dapat dicatat atau diubah.
+</p>
+<?php elseif ($depLocked): ?><p class="text-sm text-on-surface-variant">Deposit sudah diproses saat pengembalian dan tidak dapat diubah.</p>
 <?php else: ?>
-<label class="block text-sm font-semibold">Nominal (Rp)<input type="number" name="amount" min="1" max="10000000" step="1000" required value="<?= $depRow && $depRow['deposit_status'] === 'received' ? (int)$depRow['deposit_amount'] : '' ?>" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
+<label class="block text-sm font-semibold">Nominal (Rp)<input type="number" name="amount" min="1" max="10000000" step="1" required value="<?= $depRow && $depRow['deposit_status'] === 'received' ? (int)$depRow['deposit_amount'] : '' ?>" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
 <label class="block text-sm font-semibold">Catatan (opsional)<input type="text" name="note" maxlength="300" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
 <button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit"><?= $depRow && $depRow['deposit_status'] === 'received' ? 'Ubah Deposit' : 'Catat Deposit' ?></button>
 <?php endif; ?>
