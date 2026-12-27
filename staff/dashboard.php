@@ -194,14 +194,7 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <!-- Breadcrumb & Header Title Area -->
 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 <div class="flex flex-col gap-1.5">
-<div class="inline-flex items-center gap-2 self-start px-2.5 py-0.5 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed">
-<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-<span class="font-label-sm text-label-sm uppercase tracking-wider font-bold">Operasional • Ringkasan Harian Basecamp</span>
-</div>
-<h1 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">Dashboard Operasional Staf</h1>
-<p class="font-body-md text-body-md text-on-surface-variant max-w-3xl">
-          Pantau performa harian sewa, antrean konfirmasi booking, kepatuhan batas pengembalian, dan ringkasan arus kas rental gear Nusantara secara real-time.
-        </p>
+<h1 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">Dashboard Operasional</h1>
 </div>
 <!-- Action Buttons -->
 <div class="flex items-center flex-wrap gap-2.5">
@@ -221,7 +214,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
     title="Fitur reservasi manual belum tersedia">
 
     <span class="material-symbols-outlined text-[20px]">add_circle</span>
-    <span>+ Buat Reservasi Manual (Walk-in)</span>
+    <span>Buat Reservasi Manual (Walk-in)</span>
 
 </button>
 </div>

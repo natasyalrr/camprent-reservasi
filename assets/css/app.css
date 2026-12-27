@@ -23,3 +23,53 @@ body.camp-bg header.fixed{background-color:rgba(254,249,239,.78)!important;}
 body.camp-bg nav.fixed[aria-label="Navigasi utama"]{background-color:rgba(254,249,239,.78)!important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
 /* Sidebar staff/admin: hijau tua dengan siluet hutan */
 body.camp-bg aside.fixed{background-color:#1f3d2b!important;background-image:linear-gradient(180deg,rgba(31,61,43,.90) 0%,rgba(31,61,43,.25) 100%),url('../images/bg-hutan.jpg');background-size:100% 100%,cover;background-position:center,center bottom;background-repeat:no-repeat;}
+
+/* ===== CampRent: suasana gunung, siang & malam (semua halaman) ===== */
+body.camp-bg{background-color:rgb(var(--c-surface,254 249 239))!important;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%201200%20240%27%20preserveAspectRatio%3D%27none%27%3E%3Cpath%20fill%3D%27%23a9c4b2%27%20d%3D%27M0%20150L160%20120%20280%20170%20450%2080%20600%20175%20760%20110%20900%20165%201060%2070%201200%20150V240H0Z%27/%3E%3Cpath%20fill%3D%27%237fa58b%27%20d%3D%27M0%20215L200%20170%20380%20220%20560%20165%20760%20222%20960%20175%201200%20215V240H0Z%27/%3E%3C/svg%3E"),linear-gradient(180deg,#d8ebf0 0,#fef9ef 420px)!important;background-size:100% 220px,100% 100%!important;background-position:bottom,top!important;background-repeat:no-repeat!important;background-attachment:fixed!important;}
+html.dark{color-scheme:dark;--c-surface:16 24 27;--c-background:16 24 27;--c-surface-bright:16 24 27;--c-surface-container-lowest:26 37 40;--c-surface-container-low:31 43 46;--c-surface-container:37 50 53;--c-surface-container-high:46 61 64;--c-surface-container-highest:55 71 74;--c-surface-variant:46 61 64;--c-on-surface:236 240 234;--c-on-background:236 240 234;--c-on-surface-variant:187 198 190;--c-outline:138 151 142;--c-outline-variant:64 79 74;--c-primary:162 210 170;--c-on-primary:10 45 24;--c-primary-container:189 238 197;--c-secondary:172 207 182;--c-secondary-fixed:44 74 56;--c-on-secondary-fixed:200 235 209;--c-primary-fixed:40 72 50;--c-tertiary:250 188 62;--c-tertiary-fixed:86 64 16;--c-on-tertiary-fixed:255 222 168;--c-on-tertiary-fixed-variant:255 222 168;--c-error:255 180 171;--c-error-container:110 24 24;--c-on-error-container:255 218 214;}
+html.dark #staff-sidebar{--c-surface:initial;--c-background:initial;--c-surface-bright:initial;--c-surface-container-lowest:initial;--c-surface-container-low:initial;--c-surface-container:initial;--c-surface-container-high:initial;--c-surface-container-highest:initial;--c-surface-variant:initial;--c-on-surface:initial;--c-on-background:initial;--c-on-surface-variant:initial;--c-outline:initial;--c-outline-variant:initial;--c-primary:initial;--c-on-primary:initial;--c-primary-container:initial;--c-secondary:initial;--c-secondary-fixed:initial;--c-on-secondary-fixed:initial;--c-primary-fixed:initial;--c-tertiary:initial;--c-tertiary-fixed:initial;--c-on-tertiary-fixed:initial;--c-on-tertiary-fixed-variant:initial;--c-error:initial;--c-error-container:initial;--c-on-error-container:initial;}
+html.dark body.camp-bg{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%201200%20240%27%20preserveAspectRatio%3D%27none%27%3E%3Cpath%20fill%3D%27%231d3a36%27%20d%3D%27M0%20150L160%20120%20280%20170%20450%2080%20600%20175%20760%20110%20900%20165%201060%2070%201200%20150V240H0Z%27/%3E%3Cpath%20fill%3D%27%23152c28%27%20d%3D%27M0%20215L200%20170%20380%20220%20560%20165%20760%20222%20960%20175%201200%20215V240H0Z%27/%3E%3C/svg%3E"),linear-gradient(180deg,#0b1526 0,#10181b 420px)!important;}
+body.camp-bg main [class*="bg-surface-container-lowest"]{background-color:rgb(var(--c-surface-container-lowest,255 255 255))!important;-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid rgb(var(--c-outline-variant,193 201 191) / .55);box-shadow:0 10px 30px -18px rgba(16,40,30,.45);}
+body.camp-bg main div.absolute.rounded-full.pointer-events-none{display:none;}
+body.camp-bg main h1{letter-spacing:-.01em;}
+body.camp-bg main h1:not([class*="text-white"])::after{content:"";display:block;width:56px;height:3px;margin-top:8px;border-radius:2px;background:#c99a3b;}
+html.dark body.camp-bg header.fixed,html.dark body.camp-bg nav.fixed[aria-label="Navigasi utama"]{background-color:rgba(16,24,27,.92)!important;}
+html.dark main input,html.dark main select,html.dark main textarea{background-color:rgb(var(--c-surface-container-low));color:rgb(var(--c-on-surface));}
+body:has(aside.fixed)>#theme-btn{display:none;}
+@media (max-width:639px){
+body:has(aside.fixed) main [class*="px-margin-desktop"],body:has(aside.fixed) main [class~="px-8"]{padding-left:1rem;padding-right:1rem;}
+body:has(aside.fixed) main h1{font-size:1.75rem;line-height:2.15rem;}
+body:has(aside.fixed) main section{min-width:0;max-width:100%;}
+}
+body.camp-bg{background-size:1200px 150px,100% 100%!important;background-repeat:repeat-x,no-repeat!important;}
+header #theme-btn{position:static;box-shadow:none;width:2.5rem;height:2.5rem;background:transparent;color:inherit;flex:none;}
+/* Jalur pendakian: posisi pendaki mengikuti scroll */
+#climb{position:fixed;right:6px;top:84px;bottom:96px;width:22px;z-index:40;pointer-events:none;color:rgb(var(--c-primary,39 83 52));}
+#climb i{position:absolute;left:10px;top:18px;bottom:0;border-left:2px dashed currentColor;opacity:.35;}
+#climb span{position:absolute;left:1px;font-size:20px;}
+#climb .flag{top:-4px;color:#c99a3b;}
+main>section.pos{position:sticky;background-color:rgb(var(--c-surface,254 249 239));border-radius:24px 24px 0 0;box-shadow:0 -14px 24px -18px rgba(0,0,0,.5);transform:translateY(32px);opacity:0;transition:transform .5s ease,opacity .5s ease;}
+main>section.pos.sampai{transform:none;opacity:1;}
+#climber{transition:transform .2s ease;}
+#pos-label{position:fixed;right:34px;bottom:96px;z-index:40;padding:2px 10px;border-radius:99px;background:rgb(var(--c-primary,39 83 52));color:rgb(var(--c-on-primary,255 255 255));font-size:12px;font-weight:700;pointer-events:none;}
+main>section.pos{display:flex;flex-direction:column;justify-content:center;}
+main>section.pos>section{width:100%;}
+@media (max-width:639px){main>section.pos{padding-right:2rem;}}
+/* Animasi bar navigasi & menu samping */
+nav[aria-label="Navigasi utama"] a .material-symbols-outlined,#staff-sidebar nav a .material-symbols-outlined{transition:transform .25s cubic-bezier(.3,1.8,.5,1);}
+nav[aria-label="Navigasi utama"] a:active .material-symbols-outlined{transform:translateY(-6px) scale(1.25);}
+#staff-sidebar nav a:hover .material-symbols-outlined{transform:translateX(4px);}
+#staff-sidebar nav a:active .material-symbols-outlined{transform:scale(1.3);}
+@keyframes lompat{40%{transform:translateY(-7px) scale(1.15);}}
+nav[aria-label="Navigasi utama"] a[aria-current] .material-symbols-outlined,#staff-sidebar a[aria-current] .material-symbols-outlined{animation:lompat .5s ease;}
+@view-transition{navigation:auto;}
+@media (prefers-reduced-motion:reduce){@view-transition{navigation:none;}nav a .material-symbols-outlined,#staff-sidebar .material-symbols-outlined{animation:none!important;transition:none!important;}}
+#pos-label{display:none;}
+/* Palet: pinus, kabut, satu aksen emas. Siluet dibuat lembut agar tidak bersaing dengan isi. */
+body.camp-bg{background-color:rgb(var(--c-surface,247 246 241))!important;background-image:url("../images/ridge-day.svg"),linear-gradient(180deg,#e3eeec 0,#f7f6f1 360px)!important;}
+html.dark body.camp-bg{background-image:url("../images/ridge-night.svg"),linear-gradient(180deg,#0e1a24 0,#10181b 360px)!important;}
+/* Layar lebar: konten dipusatkan, tidak melar */
+body:not(:has(aside.fixed)) main{max-width:68rem;margin-left:auto;margin-right:auto;}
+body:not(:has(aside.fixed)) main form{border-radius:20px;}
+body:not(:has(aside.fixed)) main h2{font-family:Newsreader,serif;letter-spacing:-.01em;}
+@media (max-width:1150px){body:not(:has(aside.fixed)) main{padding-right:2rem;}}

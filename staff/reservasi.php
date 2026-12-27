@@ -469,7 +469,7 @@ title="Cetak jadwal serah terima hari ini">
                     class="px-4 py-2 rounded-lg
                            bg-primary text-on-primary
                            font-bold">
-                Buat Kode Pickup
+                Buat Kode Serah Terima
             </button>
 
         </form>
@@ -496,14 +496,14 @@ title="Cetak jadwal serah terima hari ini">
                    value="handover">
 
             <label class="block font-bold">
-                Kode Pengambilan
+                Kode Serah Terima
 
                 <input type="text"
                        name="pickup_code"
                        maxlength="50"
                        required
                        autocomplete="off"
-                       placeholder="Masukkan kode pickup User"
+                       placeholder="Masukkan Kode Serah Terima dari penyewa"
                        class="w-full mt-1 px-3 py-2
                               rounded-lg bg-surface
                               border border-outline">

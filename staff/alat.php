@@ -99,11 +99,8 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <span class="font-label-sm text-label-sm text-on-surface-variant">Data inventaris terkini</span>
 </div>
 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight leading-tight">
-        Manajemen Inventaris Alat &amp; Kategori
+        Alat &amp; Kategori
       </h1>
-<p class="font-body-md text-body-md text-on-surface-variant max-w-3xl mt-1">
-        Kelola katalog perlengkapan outdoor, stok unit operasional, unit dalam perbaikan/hilang, tarif sewa harian, dan struktur kategori pendakian Nusantara.
-      </p>
 </div>
 <!-- Right Header Actions -->
 <div class="flex items-center gap-3 self-start lg:self-end">
@@ -239,12 +236,6 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <span class="px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant font-label-sm text-label-sm">Menampilkan <?= count($equipment) ?> dari <?= $filteredCount ?> data</span>
 </div>
 <div class="flex items-center gap-2">
-<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Urutan nama A–Z" type="button" disabled>
-<span class="material-symbols-outlined text-[18px]">sort</span>
-</button>
-<button class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Pengaturan kolom belum tersedia" type="button" disabled>
-<span class="material-symbols-outlined text-[18px]">view_column</span>
-</button>
 </div>
 </div>
 <div class="overflow-x-auto">
@@ -307,23 +298,20 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=stok')
 <div class="flex flex-col min-w-0">
 <span class="font-label-lg text-label-lg font-bold text-on-surface truncate"><?= e($a['name']) ?></span>
 <span class="font-label-sm text-label-sm text-primary tracking-wide">SKU: <?= e($a['sku']) ?></span>
-<span class="font-body-sm text-body-sm text-on-surface-variant truncate max-w-xs text-xs"><?= e(mb_strimwidth((string) $a['description'], 0, 90, '…')) ?></span>
 </div>
 </div>
 </td>
 <td class="py-3.5 px-space-md">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container text-on-surface font-label-md text-label-md">
-<span class="material-symbols-outlined text-[16px] text-primary">category</span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container text-on-surface font-label-md text-label-md whitespace-nowrap">
 <?= e($a['category_name']) ?>
 </span>
 </td>
 <td class="py-3.5 px-space-md">
 <div class="flex flex-col gap-1">
 <div class="flex items-center gap-2">
-<span class="font-bold text-on-surface"><?= (int) $total ?> Unit Total</span>
-<span class="font-label-sm text-label-sm text-on-surface-variant">(<?= (int) $usable ?> Layak Sewa)</span>
+<span class="font-bold text-on-surface whitespace-nowrap"><?= (int) $usable ?> dari <?= (int) $total ?> layak sewa</span>
 </div>
-<div class="w-36 h-1.5 rounded-full bg-surface-container overflow-hidden flex">
+<div class="<?= $bad > 0 ? '' : 'hidden ' ?>w-36 h-1.5 rounded-full bg-surface-container overflow-hidden flex">
 <div class="bg-primary h-full" style="width: <?= $usablePct ?>%" title="Layak sewa: <?= (int) $usable ?>"></div>
 <div class="bg-error h-full" style="width: <?= $badPct ?>%" title="Tidak layak: <?= (int) $bad ?>"></div>
 </div>

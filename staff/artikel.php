@@ -49,16 +49,9 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <!-- Top Utility Bar: Title & High-level Statistics -->
 <section class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md mb-space-lg">
 <div class="flex flex-col gap-space-xs max-w-2xl">
-<div class="inline-flex items-center gap-2 text-primary font-label-md text-label-md">
-<span class="material-symbols-outlined text-[18px]">menu_book</span>
-<span class="tracking-wider uppercase">Pusat Publikasi &amp; Edukasi</span>
-</div>
 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight leading-tight">
-        Manajemen Artikel &amp; Edukasi Petualangan
+        Artikel
       </h1>
-<p class="font-body-md text-body-md text-on-surface-variant">
-        Publikasi panduan keselamatan pendakian, review gear outdoor, tips Leave No Trace, dan informasi kondisi cuaca gunung Nusantara.
-      </p>
 </div>
 <!-- Quick Metric Ribbons -->
 <div class="flex items-center gap-space-sm bg-surface-container p-1.5 rounded-xl shadow-sm self-start lg:self-auto">
@@ -74,13 +67,6 @@ require __DIR__ . '/../includes/layout_staff_top.php';
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Draft</span>
 <span class="font-label-lg text-label-lg text-on-surface"><?= $totalDraft ?> Menunggu</span>
-</div>
-</div>
-<div class="flex items-center gap-2 px-space-md py-2 bg-surface-container-lowest rounded-lg">
-<span class="material-symbols-outlined text-[18px] text-secondary">trending_up</span>
-<div class="flex flex-col">
-<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Total Artikel</span>
-<span class="font-label-lg text-label-lg text-on-surface"><?= $totalArticles ?> Artikel</span>
 </div>
 </div>
 </div>
@@ -193,7 +179,7 @@ class="flex flex-col sm:flex-row items-center gap-space-sm w-full md:w-auto flex
 
             <div class="flex flex-col min-w-0">
 
-                <span class="font-headline-sm text-headline-sm font-semibold text-on-surface leading-snug line-clamp-1">
+                <span class="font-headline-sm text-headline-sm font-semibold text-on-surface leading-snug line-clamp-2 min-w-[12rem]">
                     <?= e($a['title']) ?>
                 </span>
 
