@@ -9,7 +9,16 @@ remaining_post(['staff', 'admin']);
 
 $pdo = db();
 $user = current_user();
-$back = staff_back('staff/reservasi.php');
+$back = ($_POST['source'] ?? '') === 'dashboard'
+    ? staff_back('staff/dashboard.php')
+    : staff_back('staff/reservasi.php');
+
+if (str_starts_with($back, 'staff/reservasi.php?')) {
+    $filters = [];
+    parse_str((string) parse_url($back, PHP_URL_QUERY), $filters);
+    unset($filters['detail']);
+    $back = 'staff/reservasi.php' . ($filters ? '?' . http_build_query($filters) : '');
+}
 
 class ReservasiError extends RuntimeException
 {
@@ -57,7 +66,14 @@ try {
         throw new ReservasiError('Hanya booking berstatus pending yang bisa diproses (status saat ini: ' . $booking['booking_status'] . ').');
     }
 
+    if (staff_has_active_cancellation($pdo, $id)) {
+        throw new ReservasiError('Periksa pengajuan di menu Pembatalan sebelum memutuskan reservasi ini.');
+    }
+
     if ($decision === 'confirm') {
+        if ($booking['end_date'] < date('Y-m-d')) {
+            throw new ReservasiError('Masa sewa telah berakhir. Reservasi tidak dapat dikonfirmasi.');
+        }
         if ($booking['basecamp_id'] !== $basecamp || !(int) $branch['is_active']) {
             throw new ReservasiError('Basecamp berubah atau tidak aktif.');
         }

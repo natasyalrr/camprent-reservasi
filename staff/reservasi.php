@@ -36,7 +36,8 @@ $stmt = $pdo->prepare("SELECT COUNT(*) FROM bookings b WHERE $condition");
 $stmt->execute($params); $total = (int) $stmt->fetchColumn();
 $size = 10; $pages = max(1, (int) ceil($total / $size));
 $page = min($pages, max(1, (int) $get('page'))); $offset = ($page - 1) * $size;
-$stmt = $pdo->prepare("SELECT b.*, bc.city AS basecamp FROM bookings b JOIN basecamps bc ON bc.id=b.basecamp_id WHERE $condition ORDER BY (b.booking_status='pending') DESC, b.created_at DESC, b.id DESC LIMIT $size OFFSET $offset");
+$stmt = $pdo->prepare("SELECT b.*, EXISTS (SELECT 1 FROM cancellations c WHERE c.booking_id = b.id AND c.status IN ('pending','approved')) AS has_cancellation,
+    bc.city AS basecamp FROM bookings b JOIN basecamps bc ON bc.id=b.basecamp_id WHERE $condition ORDER BY (b.booking_status='pending') DESC, b.created_at DESC, b.id DESC LIMIT $size OFFSET $offset");
 $stmt->execute($params); $rows = $stmt->fetchAll();
 $link = static fn(array $changes = []) => url('staff/reservasi.php?' . http_build_query(array_merge(['q'=>$q,'status'=>$status,'basecamp'=>$basecamp,'from'=>$from,'to'=>$to,'page'=>$page], $changes)));
 $detail = null; $detailItems = [];
@@ -50,7 +51,9 @@ if ($id) {
 require_once __DIR__ . '/../includes/payment_validation.php';
 $paymentCandidate = null;
 $paymentMeta = null;
-$paymentExpired = false;
+$operationalDate = date('Y-m-d');
+$summary = staff_reservation_summary($pdo, $operationalDate);
+$scheduleExpired = $detail && $detail['end_date'] < $operationalDate;
 $detailPayments = [];
 $paymentIssue = '';
 $pickupDetail = null;
@@ -80,12 +83,20 @@ if ($detail) {
     $detailPayments = $stmt->fetchAll();
     if ($detail['booking_status'] === 'confirmed' && $detail['payment_status'] === 'pending') {
         try {
-            $paymentExpired = $detail['end_date'] < date('Y-m-d');
             $candidate = dummy_payment_candidate($detail, $detailPayments, $hasCancellation, true);
             $paymentMeta = dummy_payment_submission($candidate);
             if (($paymentMeta['state'] ?? '') === 'submitted') $paymentCandidate = $candidate;
-            else $paymentIssue = 'Menunggu User mengirim konfirmasi pembayaran simulasi.';
-        } catch (DomainException $e) { $paymentIssue = $e->getMessage(); }
+            else $paymentIssue = 'Menunggu penyewa mengirim konfirmasi pembayaran.';
+        } catch (DomainException $e) {
+            $paymentIssue = $hasCancellation || (count($detailPayments) === 1
+                && $detailPayments[0]['payment_method'] === 'dummy'
+                && $detailPayments[0]['payment_status'] === 'pending')
+                ? $e->getMessage()
+                : 'Data pembayaran belum sesuai. Periksa riwayat pembayaran reservasi ini.';
+        }
+        if ($scheduleExpired && !$paymentCandidate && !$hasCancellation) {
+            $paymentIssue = 'Jadwal sewa telah berakhir. Pembayaran tidak dapat disetujui.';
+        }
     }
 }
 
@@ -105,7 +116,7 @@ if ($rows) {
 }
 
 $statusUi = [
-    'pending'   => ['Menunggu Konfirmasi', 'bg-tertiary-fixed text-on-tertiary-fixed'],
+    'pending'   => ['Menunggu Keputusan', 'bg-tertiary-fixed text-on-tertiary-fixed'],
     'confirmed' => ['Dikonfirmasi', 'bg-secondary-fixed text-on-secondary-fixed'],
     'rented'    => ['Sedang Disewa', 'bg-primary-fixed text-on-primary-fixed'],
     'completed' => ['Selesai', 'bg-surface-container-high text-on-surface-variant'],
@@ -120,8 +131,8 @@ $payUi = [
 ];
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
-<main class="relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full">
-<?= staff_flash_render() ?>
+<main class="cr-reservasi relative pt-16 min-h-screen bg-surface w-full px-space-xl py-space-xl"><div class="flex flex-col w-full">
+<?php if (!$detail): ?><?= staff_flash_render() ?><?php endif; ?>
 <!-- Top Breadcrumb & Page Introduction Header -->
 <div class="flex flex-col gap-space-xs mb-space-lg">
 <nav class="flex items-center gap-2 text-on-surface-variant font-label-md text-label-md">
@@ -178,7 +189,7 @@ title="Cetak jadwal serah terima hari ini">
 <div class="flex items-start justify-between">
 <div class="flex flex-col">
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-tertiary font-bold">Menunggu Konfirmasi</span>
-<span class="font-headline-md text-headline-md text-tertiary-container mt-1"><?= $counts['pending'] ?> Pesanan</span>
+<span class="font-headline-md text-headline-md text-tertiary-container mt-1"><?= $summary['actionable'] ?> Pesanan</span>
 </div>
 <div class="w-10 h-10 rounded-lg bg-tertiary-fixed flex items-center justify-center text-tertiary">
 <span class="material-symbols-outlined text-[22px]">pending_actions</span>
@@ -187,17 +198,16 @@ title="Cetak jadwal serah terima hari ini">
 <div class="mt-4 flex items-center justify-between">
 <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
 <span class="w-1.5 h-1.5 rounded-full bg-tertiary-container animate-pulse"></span>
-          Perlu Validasi Segera
+          <?= $summary['expired'] ? $summary['expired'] . ' lewat jadwal, perlu ditinjau' : ($summary['actionable'] ? 'Jadwal masih berlaku' : 'Tidak ada antrean') ?>
         </span>
-<span class="font-label-sm text-label-sm text-outline">Menunggu keputusan</span>
 </div>
 </div>
 <!-- Siap Ambil / Siap Serah -->
 <div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm relative overflow-hidden flex flex-col justify-between">
 <div class="flex items-start justify-between">
 <div class="flex flex-col">
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">Siap Ambil / Basecamp</span>
-<span class="font-headline-md text-headline-md text-secondary mt-1"><?= $counts['confirmed'] ?> Pesanan</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">Siap Ambil Hari Ini</span>
+<span class="font-headline-md text-headline-md text-secondary mt-1"><?= $summary['ready'] ?> Pesanan</span>
 </div>
 <div class="w-10 h-10 rounded-lg bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed-variant">
 <span class="material-symbols-outlined text-[22px]">package_2</span>
@@ -205,7 +215,7 @@ title="Cetak jadwal serah terima hari ini">
 </div>
 <div class="mt-4 flex items-center justify-between">
 <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold">
-          Terkonfirmasi
+          <?= $summary['ready'] ? 'Lunas dan terjadwal' : 'Belum ada antrean' ?>
         </span>
 <span class="font-label-sm text-label-sm text-outline">Semua basecamp</span>
 </div>
@@ -230,7 +240,7 @@ title="Cetak jadwal serah terima hari ini">
 </div>
 </div>
 <!-- Filter, Search & Status Segment Toolbar -->
-<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm mb-space-lg flex flex-col gap-space-md">
+<div class="cr-filters bg-surface-container-lowest rounded-xl p-space-md shadow-sm mb-space-lg flex flex-col gap-space-md">
 <form method="get" class="flex flex-wrap items-end gap-3">
 <label class="flex flex-col gap-1 flex-1">Cari reservasi<input class="px-3 py-2 rounded-lg bg-surface-container-low" name="q" value="<?= e($q) ?>" placeholder="Kode, nama, atau WA"></label>
 <input type="hidden" name="status" value="<?= e($status) ?>">
@@ -245,10 +255,10 @@ title="Cetak jadwal serah terima hari ini">
 <a href="<?= e($link(['status'=>$key,'page'=>1])) ?>" class="px-3.5 py-1.5 rounded-full shrink-0 <?= $status === $key ? 'bg-primary text-on-primary font-bold' : 'bg-surface-container text-on-surface-variant' ?>"><?= e($ui[0]) ?> (<?= $key === '' ? array_sum($counts) : $counts[$key] ?>)</a>
 <?php endforeach; ?>
 </div>
-<p class="text-label-sm text-on-surface-variant">Jumlah pada tab mencakup semua reservasi. Filter tanggal berdasarkan rentang jadwal sewa.</p>
+<p class="text-label-sm text-on-surface-variant">Kartu di atas merangkum semua basecamp. Tab status juga memuat reservasi yang jadwalnya sudah berakhir.</p>
 </div>
 <!-- Main Reservation Table Container -->
-<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-space-xl">
+<div class="cr-list bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-space-xl">
 <div class="overflow-x-auto">
 <table class="w-full text-left border-collapse">
 <thead>
@@ -319,19 +329,23 @@ title="Cetak jadwal serah terima hari ini">
 </span>
 </td>
 <td class="py-4 px-space-md align-top">
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full <?= $stCls ?> font-bold font-label-sm text-label-sm"><?= e($stLabel) ?></span>
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full <?= $stCls ?> font-bold font-label-sm text-label-sm"><?= e($isPending && $r['end_date'] < $operationalDate ? 'Jadwal berakhir' : $stLabel) ?></span>
 </td>
 <td class="py-4 px-space-md align-top text-right">
-<?php if ($isPending): ?>
+<?php if ($isPending && $r['has_cancellation']): ?>
+<a class="text-primary font-bold" href="<?= e(url('staff/pembatalan.php')) ?>">Tinjau pembatalan</a>
+<?php elseif ($isPending): ?>
 <form method="post" action="<?= e(url('actions/reservasi/confirm.php')) ?>" class="flex items-center justify-end gap-1.5">
 <?= csrf_field() ?>
 <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
 <input type="hidden" name="note" value="">
+<?php if ($r['end_date'] >= $operationalDate): ?>
 <button name="decision" value="confirm" class="px-2.5 py-1.5 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm font-bold hover:bg-secondary transition-colors" type="submit">Konfirmasi</button>
+<?php endif; ?>
 <button name="decision" value="reject" class="px-2.5 py-1.5 rounded-lg bg-error-container text-on-error-container font-label-sm text-label-sm font-bold" type="submit" onclick="var n = prompt('Alasan penolakan:'); if (!n) { return false; } this.form.note.value = n;">Tolak</button>
 </form>
 <?php endif; ?>
-<a class="inline-block mt-2 text-primary font-bold" href="<?= e($link(['detail'=>$r['id']])) ?>#detail-reservasi">Detail</a>
+<a class="cr-detail inline-block mt-2 text-primary font-bold" href="<?= e($link(['detail'=>$r['id']])) ?>#detail-reservasi">Detail</a>
 </td>
 </tr>
 <?php endforeach; ?>
@@ -342,7 +356,7 @@ title="Cetak jadwal serah terima hari ini">
 </table>
 </div>
 <!-- Table Pagination Footer -->
-<div class="px-space-md py-3.5 bg-surface-container-low flex items-center justify-between gap-3">
+<div class="cr-pages px-space-md py-3.5 bg-surface-container-low flex items-center justify-between gap-3">
 <span>Menampilkan <?= $total ? $offset+1 : 0 ?>–<?= min($offset+$size,$total) ?> dari <?= $total ?> reservasi</span>
 <div class="flex items-center gap-3">
 <?php if ($page > 1): ?><a href="<?= e($link(['page'=>$page-1])) ?>" class="text-primary font-bold">Sebelumnya</a><?php endif; ?>
@@ -350,7 +364,8 @@ title="Cetak jadwal serah terima hari ini">
 <?php if ($page < $pages): ?><a href="<?= e($link(['page'=>$page+1])) ?>" class="text-primary font-bold">Selanjutnya</a><?php endif; ?>
 </div></div></div>
 <?php if ($detail): ?>
-<div id="detail-reservasi" class="bg-surface-container-lowest rounded-2xl shadow-xl overflow-hidden mb-space-xl">
+<div id="detail-reservasi" class="scroll-mt-20 bg-surface-container-lowest rounded-2xl shadow-xl overflow-hidden mb-space-xl">
+<?= staff_flash_render() ?>
 <div class="bg-[#1f3d2b] text-surface px-space-lg py-4 flex justify-between items-center">
 <h2 class="font-headline-sm">Detail Reservasi #<?= e($detail['booking_code']) ?></h2>
 <div class="flex items-center gap-4">
@@ -383,10 +398,10 @@ title="Cetak jadwal serah terima hari ini">
 <input type="hidden" name="submission_token" value="<?= e($paymentMeta['token']) ?>">
 <p>Metode: <?= e(dummy_payment_method_label($paymentMeta['method'])) ?></p>
 <p>Konfirmasi User: <?= e($paymentMeta['at']) ?> WIB</p>
-<?php if ($paymentExpired): ?><p class="text-error">Jadwal berakhir. Konfirmasi hanya dapat ditolak.</p><?php endif; ?>
+<?php if ($scheduleExpired): ?><p class="text-error">Jadwal berakhir. Konfirmasi hanya dapat ditolak.</p><?php endif; ?>
 <p><?= e($paymentCandidate['payment_code']) ?> · <?= e(rupiah((float)$paymentCandidate['amount'])) ?></p>
 <label class="flex items-center gap-2"><input type="checkbox" name="simulation_confirmed" value="1" required> Saya mengonfirmasi pembayaran.</label>
-<?php if (!$paymentExpired): ?><button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="approve">Validasi Pembayaran</button><?php endif; ?>
+<?php if (!$scheduleExpired): ?><button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="approve">Validasi Pembayaran</button><?php endif; ?>
 <button class="bg-error-container text-on-error-container rounded-lg px-4 py-2 font-bold" type="submit" name="decision" value="reject">Tolak Konfirmasi</button>
 </form>
 <?php elseif ($paymentIssue !== ''): ?><p class="text-sm text-error"><?= e($paymentIssue) ?></p><?php endif; ?>
@@ -402,13 +417,17 @@ title="Cetak jadwal serah terima hari ini">
 <input type="hidden" name="id" value="<?= (int)$detail['id'] ?>">
 <p class="font-bold text-primary">Deposit jaminan</p>
 <p class="text-sm">Saat ini: <strong><?= $depRow && $depRow['deposit_status'] === 'received' ? e(rupiah((float)$depRow['deposit_amount'])) . ' (diterima)' : 'belum dicatat' ?></strong></p>
-<?php if ($detail['payment_status'] !== 'paid'): ?>
+<?php if ($hasCancellation): ?>
+<p class="text-sm">Selesaikan pengajuan pembatalan sebelum mengubah deposit.</p>
+<?php elseif ($detail['booking_status'] === 'confirmed' && $scheduleExpired): ?>
+<p class="text-sm">Jadwal pengambilan telah berakhir. Deposit tidak dapat diubah.</p>
+<?php elseif ($detail['payment_status'] !== 'paid'): ?>
 <p class="text-sm text-error">
     Pembayaran sewa harus lunas sebelum deposit dapat dicatat atau diubah.
 </p>
 <?php elseif ($depLocked): ?><p class="text-sm text-on-surface-variant">Deposit sudah diproses saat pengembalian dan tidak dapat diubah.</p>
 <?php else: ?>
-<label class="block text-sm font-semibold">Nominal (Rp)<input type="number" name="amount" min="1" max="10000000" step="1" required value="<?= $depRow && $depRow['deposit_status'] === 'received' ? (int)$depRow['deposit_amount'] : '' ?>" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
+<label class="block text-sm font-semibold">Nominal (Rp, tanpa titik atau koma)<input type="number" name="amount" min="1" max="10000000" step="1" required value="<?= $depRow && $depRow['deposit_status'] === 'received' ? (int)$depRow['deposit_amount'] : '' ?>" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
 <label class="block text-sm font-semibold">Catatan (opsional)<input type="text" name="note" maxlength="300" class="block w-full mt-1 rounded-lg p-2 bg-surface-container-low"></label>
 <button class="bg-primary text-on-primary rounded-lg px-4 py-2 font-bold" type="submit"><?= $depRow && $depRow['deposit_status'] === 'received' ? 'Ubah Deposit' : 'Catat Deposit' ?></button>
 <?php endif; ?>
@@ -452,7 +471,9 @@ title="Cetak jadwal serah terima hari ini">
         !== 'handed_over'
 ): ?>
 
-    <?php if (!$pickupDetail): ?>
+    <?php if ($scheduleExpired): ?>
+        <p>Jadwal sewa telah berakhir. Alat tidak dapat diserahkan.</p>
+    <?php elseif (!$pickupDetail): ?>
 
         <form method="post"
               action="<?= e(url(
@@ -478,6 +499,8 @@ title="Cetak jadwal serah terima hari ini">
 
         </form>
 
+    <?php elseif ($detail['start_date'] > $operationalDate): ?>
+        <p>Jadwal serah terima <?= e(rentang_tanggal($detail['start_date'], $detail['end_date'])) ?>.</p>
     <?php else: ?>
 
         <form method="post"

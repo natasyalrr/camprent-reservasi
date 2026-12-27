@@ -32,13 +32,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user  = $email !== '' ? find_user_by_email($email) : null;
             if (!$blockedDemo && $user && password_verify($password, $user['password_hash'])) {
                 login_user($user);
-                // Staff dan Admin langsung diarahkan ke dashboard.
-                if (in_array($user['role'], ['admin', 'staff'], true)) {
-                  redirect(role_home($user['role']));
-                  }
+                // Penyewa hanya diarahkan kembali ke halaman User.
+                if (
+                  $user['role'] === 'user' &&
+                  $next !== null &&
+                  str_starts_with($next, 'user/')
+                  ) {
+                    redirect($next);
+                    }
 
-                // User tetap mengikuti tujuan halaman sebelumnya.
-                redirect($next ?? role_home($user['role']));
+                // Tujuan default sesuai hak akses akun.
+                redirect(role_home($user['role']));
             }
             login_register_failure();
             $errors[] = 'Email atau kata sandi salah.';

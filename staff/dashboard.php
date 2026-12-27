@@ -13,13 +13,17 @@ $tgl = fn(string $d): string => date('j', strtotime($d)) . ' ' . bulan_pendek((i
 $one = fn(string $sql) => $pdo->query($sql)->fetchColumn();
 
 // KPI
-$kpiSewa    = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status IN ('confirmed','rented') AND CURDATE() BETWEEN start_date AND end_date");
-$kpiRented  = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status = 'rented'");
-$kpiReady   = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status = 'confirmed'");
-$kpiCancel  = (int) $one("SELECT COUNT(*) FROM cancellations WHERE status = 'pending'");
-$row = $pdo->query("SELECT COUNT(*) n, COALESCE(SUM(total_amount), 0) s FROM bookings WHERE booking_status = 'pending'")->fetch();
-$kpiPending = (int) $row['n'];
-$kpiPendingValue = (float) $row['s'];
+$operationalDate = date('Y-m-d');
+$summary = staff_reservation_summary($pdo, $operationalDate);
+$readyWhere = staff_ready_pickup_where();
+$kpiReady = $summary['ready'];
+$kpiPending = $summary['actionable'];
+$kpiPendingValue = $summary['amount'];
+$kpiCancel = (int) $one("SELECT COUNT(*) FROM cancellations WHERE status = 'pending'");
+$kpiRented = (int) $one("SELECT COUNT(*) FROM bookings WHERE booking_status = 'rented'");
+$schedule = $pdo->prepare("SELECT COUNT(*) FROM bookings WHERE booking_status IN ('confirmed','rented') AND ? BETWEEN start_date AND end_date");
+$schedule->execute([$operationalDate]);
+$kpiSewa = (int) $schedule->fetchColumn();
 $row = $pdo->query(
     "SELECT COUNT(*) n, COALESCE(SUM(total_amount), 0) s FROM bookings
      WHERE payment_status = 'paid' AND booking_status IN ('confirmed','rented','completed')
@@ -72,11 +76,13 @@ $unitsTotal = (int) $one('SELECT COALESCE(SUM(total_units - unavailable_units), 
 $util = $unitsTotal > 0 ? round($unitsOut / $unitsTotal * 100, 1) : 0;
 
 // Antrean siap ambil
-$queue = $pdo->query(
+$queueStmt = $pdo->prepare(
     "SELECT b.id, b.booking_code, b.renter_name, b.start_date, bc.city
      FROM bookings b JOIN basecamps bc ON bc.id = b.basecamp_id
-     WHERE b.booking_status = 'confirmed' ORDER BY b.start_date ASC, b.id ASC LIMIT 5"
-)->fetchAll();
+     WHERE $readyWhere ORDER BY b.start_date ASC, b.id ASC LIMIT 5"
+);
+$queueStmt->execute([$operationalDate]);
+$queue = $queueStmt->fetchAll();
 
 // Peringatan stok
 $alerts = $pdo->query(
@@ -126,6 +132,7 @@ $sql = "
         b.booking_status,
         b.payment_status,
         b.created_at,
+        EXISTS (SELECT 1 FROM cancellations c WHERE c.booking_id = b.id AND c.status IN ('pending','approved')) AS has_cancellation,
         bc.city AS basecamp
     FROM bookings b
     JOIN basecamps bc ON bc.id = b.basecamp_id
@@ -178,8 +185,8 @@ if ($allIds) {
     }
 }
 $statusUi = [
-    'pending'   => ['Menunggu Konfirmasi', 'bg-tertiary-fixed text-on-tertiary-fixed'],
-    'confirmed' => ['Siap Ambil', 'bg-secondary-fixed text-on-secondary-fixed'],
+    'pending'   => ['Menunggu Keputusan', 'bg-tertiary-fixed text-on-tertiary-fixed'],
+    'confirmed' => ['Dikonfirmasi', 'bg-secondary-fixed text-on-secondary-fixed'],
     'rented'    => ['Sedang Disewa', 'bg-primary-fixed text-on-primary-fixed'],
     'completed' => ['Selesai', 'bg-surface-container-high text-on-surface-variant'],
     'rejected'  => ['Ditolak', 'bg-error-container text-on-error-container'],
@@ -189,6 +196,7 @@ $payUi = ['paid' => 'Lunas', 'pending' => 'Menunggu bayar', 'unpaid' => 'Belum b
 require __DIR__ . '/../includes/layout_staff_top.php';
 ?>
 <main class="w-full pt-16 bg-surface"><div class="flex flex-col w-full">
+<?= staff_flash_render() ?>
 <!-- Top Operational Banner & Controls -->
 <div class="w-full px-8 pt-6 pb-6 flex flex-col gap-6">
 <!-- Breadcrumb & Header Title Area -->
@@ -226,7 +234,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="absolute -right-4 -bottom-4 w-24 h-24 rounded-full bg-secondary-fixed/30 pointer-events-none group-hover:scale-110 transition-transform"></div>
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface-variant font-medium">Sewa Hari Ini</span>
+<span class="font-label-md text-label-md text-on-surface-variant font-medium">Jadwal Sewa Hari Ini</span>
 <span class="font-headline-md text-headline-md text-on-surface font-bold mt-1"><?= (int) $kpiSewa ?> Booking</span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-secondary-container text-on-secondary-fixed flex items-center justify-center shrink-0">
@@ -236,9 +244,9 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">trending_up</span>
-<span>Sewa aktif hari ini</span>
+<span><?= $kpiReady ?> Siap Ambil Hari Ini</span>
 </div>
-<span class="font-label-sm text-label-sm text-on-surface-variant"><?= (int) $kpiRented ?> Sedang di Lapangan &bull; <?= (int) $kpiReady ?> Siap Ambil</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Di lapangan (semua jadwal) &middot; <?= $kpiRented ?></span>
 </div>
 </div>
 <!-- KPI 2: Pembatalan Menunggu -->
@@ -269,7 +277,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="absolute -right-4 -bottom-4 w-24 h-24 rounded-full bg-primary-fixed/30 pointer-events-none group-hover:scale-110 transition-transform"></div>
 <div class="flex items-start justify-between gap-3">
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface-variant font-medium">Booking Perlu Konfirmasi</span>
+<span class="font-label-md text-label-md text-on-surface-variant font-medium">Menunggu Konfirmasi</span>
 <span class="font-headline-md text-headline-md text-on-surface font-bold mt-1"><?= (int) $kpiPending ?> Pesanan</span>
 </div>
 <div class="w-11 h-11 rounded-xl bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center shrink-0">
@@ -279,11 +287,11 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="mt-4 pt-3 flex flex-col gap-1.5">
 <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
 <span class="material-symbols-outlined text-[14px]">schedule</span>
-<span>Prioritas &lt; 2 Jam</span>
+<span><?= $summary['expired'] ? $summary['expired'] . ' lewat jadwal, perlu ditinjau' : ($summary['actionable'] ? 'Jadwal masih berlaku' : 'Tidak ada antrean') ?></span>
 </div>
 <div class="flex items-center justify-between text-label-sm font-label-sm mt-0.5">
 <span class="text-on-surface-variant">Total Nilai: <?= e(rupiah($kpiPendingValue)) ?></span>
-<a class="text-primary hover:underline font-bold inline-flex items-center gap-0.5" href="<?= e(url("staff/reservasi.php")) ?>">Verifikasi →</a>
+<a class="text-primary hover:underline font-bold inline-flex items-center gap-0.5" href="<?= e(url("staff/reservasi.php?status=pending")) ?>">Tinjau →</a>
 </div>
 </div>
 </div>
@@ -409,9 +417,9 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-primary text-[20px]">door_front</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Antrean Siap Ambil</h3>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Siap Ambil Hari Ini</h3>
 </div>
-<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold"><?= count($queue) ?> Ditampilkan</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-bold"><?= count($queue) ?> dari <?= $kpiReady ?></span>
 </div>
 <!-- Pickup queue list items -->
 <div class="flex flex-col gap-3">
@@ -423,7 +431,7 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 <div class="flex items-center gap-2 text-label-sm font-label-sm text-on-surface-variant">
 <span class="material-symbols-outlined text-[16px] text-primary">schedule</span>
-<span>Ambil <?= e($tgl($q['start_date'])) ?> &bull; Basecamp <?= e($q['city']) ?></span>
+<span>Mulai sewa <?= e($tgl($q['start_date'])) ?> &bull; Basecamp <?= e($q['city']) ?></span>
 </div>
 <p class="font-label-sm text-label-sm text-on-surface-variant"><?= e(implode(' + ', array_slice($items[$q['id']] ?? [], 0, 3))) ?></p>
 </div>
@@ -641,18 +649,19 @@ onclick="window.location.href='<?= e(url('actions/laporan/export.php?type=harian
 </div>
 </td>
 <td class="py-4 px-4 align-top">
-<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full <?= $stCls ?> font-label-sm text-label-sm font-bold"><?= e($stLabel) ?></span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full <?= $stCls ?> font-label-sm text-label-sm font-bold"><?= e($r['booking_status'] === 'pending' && $r['end_date'] < $operationalDate ? 'Jadwal berakhir' : $stLabel) ?></span>
 </td>
 <td class="py-4 px-4 align-top text-right">
 <div class="inline-flex items-center gap-1.5">
-<?php if ($r['booking_status'] === 'pending'): ?>
+<?php if ($r['booking_status'] === 'pending' && !$r['has_cancellation'] && $r['end_date'] >= $operationalDate): ?>
 <form method="post" action="<?= e(url('actions/reservasi/confirm.php')) ?>">
 <?= csrf_field() ?>
 <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+<input type="hidden" name="source" value="dashboard">
 <button name="decision" value="confirm" type="submit" class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-bold transition-colors">Konfirmasi</button>
 </form>
 <?php endif; ?>
-<a href="<?= e(url('staff/reservasi.php')) ?>" class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat di Reservasi">
+<a href="<?= e(url('staff/reservasi.php?detail=' . (int) $r['id'])) ?>#detail-reservasi" class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Lihat di Reservasi">
 <span class="material-symbols-outlined text-[18px]">visibility</span>
 </a>
 </div>

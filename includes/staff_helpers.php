@@ -6,6 +6,46 @@
 
 const UPLOAD_DIR = ROOT_PATH . '/uploads/';
 
+/** Kondisi SQL untuk jumlah dan daftar Siap Ambil. Parameter tunggal: tanggal WIB. */
+function staff_ready_pickup_where(): string
+{
+    return "b.booking_status = 'confirmed' AND b.payment_status = 'paid'
+    AND ? BETWEEN b.start_date AND b.end_date
+    AND NOT EXISTS (SELECT 1 FROM cancellations c WHERE c.booking_id = b.id
+                    AND c.status IN ('pending','approved'))
+    AND EXISTS (SELECT 1 FROM pickup_records p WHERE p.booking_id = b.id
+                AND p.pickup_status IN ('pending','verified') AND p.pickup_code <> '')";
+}
+
+/** Ringkasan seluruh basecamp. Tab status tetap memuat riwayat lengkap. */
+function staff_reservation_summary(PDO $pdo, string $date): array
+{
+    $where = staff_ready_pickup_where();
+    $ready = $pdo->prepare("SELECT COUNT(*) FROM bookings b WHERE $where");
+    $ready->execute([$date]);
+    $readyCount = (int) $ready->fetchColumn();
+
+    // Reservasi yang menunggu pembatalan ditangani di menu Pembatalan.
+    $stmt = $pdo->prepare(
+        "SELECT COUNT(CASE WHEN b.end_date >= ? THEN 1 END) AS actionable,
+                COALESCE(SUM(CASE WHEN b.end_date >= ? THEN b.total_amount ELSE 0 END), 0) AS amount,
+                COUNT(CASE WHEN b.end_date < ? THEN 1 END) AS expired
+         FROM bookings b
+         WHERE b.booking_status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM cancellations c WHERE c.booking_id = b.id
+                           AND c.status IN ('pending', 'approved'))"
+    );
+    $stmt->execute([$date, $date, $date]);
+    $pending = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    return [
+        'ready' => $readyCount,
+        'actionable' => (int) $pending['actionable'],
+        'amount' => (float) $pending['amount'],
+        'expired' => (int) $pending['expired'],
+    ];
+}
+
 /* ---------- Flash message ---------- */
 
 function staff_flash(string $message, string $type = 'success'): void
@@ -43,6 +83,31 @@ function staff_flash_render(): string
     }
     $cls = $f['type'] === 'error' ? 'bg-red-100 text-red-800 border-red-300' : 'bg-green-100 text-green-800 border-green-300';
     return '<div class="mb-4 px-4 py-3 rounded-lg border ' . $cls . '" role="alert">' . e($f['message']) . '</div>';
+}
+
+function staff_reservation_detail_back(): string
+{
+    $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $back = staff_back('staff/reservasi.php');
+    if (!$id) {
+        return $back;
+    }
+    $query = [];
+    parse_str((string) parse_url($back, PHP_URL_QUERY), $query);
+    $query['detail'] = $id;
+    return 'staff/reservasi.php?' . http_build_query($query) . '#detail-reservasi';
+}
+
+/** Dipanggil sesudah baris booking dikunci agar keputusan tidak saling mendahului. */
+function staff_has_active_cancellation(PDO $pdo, int $bookingId): bool
+{
+    $stmt = $pdo->prepare(
+        "SELECT id FROM cancellations
+         WHERE booking_id = ? AND status IN ('pending', 'approved')
+         LIMIT 1 FOR UPDATE"
+    );
+    $stmt->execute([$bookingId]);
+    return $stmt->fetchColumn() !== false;
 }
 
 /* ---------- Audit log ---------- */
